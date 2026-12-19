@@ -12,6 +12,7 @@
 <header class="toolbar">
   <div class="title">
     <select id="charSel" aria-label="Character" data-t-aria="Character"></select>
+    <button class="btn icon add-char" id="addCharBtn" title="Add character" data-t-title="Add character" aria-label="Add character" data-t-aria="Add character">+</button>
     <span class="sub" id="charSub"></span>
   </div>
   <div class="actions">
@@ -65,6 +66,7 @@
 </aside>
 
 <footer class="status" id="status"></footer>
+<dialog class="sheet" id="addDlg" aria-labelledby="addTitle"></dialog>
 <script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>

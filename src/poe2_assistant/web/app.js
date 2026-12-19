@@ -675,6 +675,7 @@ function renderInspector() {
 /* ---------- Character ---------- */
 async function pickChar(name) {
   S.char = name; localStorage.setItem("char", name);
+  $("charSub").textContent = "";
   Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, error: null });
   tview = null;
   $("view-items").dataset.ready = "";
@@ -689,6 +690,61 @@ async function pickChar(name) {
   if (S.view === "plan") loadPlan();
 }
 $("charSel").onchange = (e) => pickChar(e.target.value);
+function fillChars(selected) {
+  $("charSel").innerHTML = S.chars.map((c) => `<option>${esc(c)}</option>`).join("");
+  if (selected) $("charSel").value = selected;
+}
+
+/* ---------- Add a character from a build saved in Path of Building ---------- */
+const AD = { builds: null, sel: null, name: "", edited: false, filter: "", error: "", busy: false };
+const slug = (n) => n.replace(/[^\w\- ]/g, "").replace(/\s+/g, " ").trim().slice(0, 64) || "character";
+async function openAddChar() {
+  Object.assign(AD, { builds: null, sel: null, name: "", edited: false, filter: "", error: "", busy: false });
+  $("addDlg").showModal(); renderAddChar();
+  try { AD.builds = await call("/api/builds"); } catch (e) { AD.error = e.message; AD.builds = { builds: [], dirs: [] }; }
+  renderAddChar();
+}
+function renderAddChar() {
+  const d = $("addDlg"), b = AD.builds;
+  const q = AD.filter.toLowerCase();
+  const list = b ? b.builds.filter((x) => !q || `${x.name} ${x.class} ${x.ascendancy || ""} ${x.folder}`.toLowerCase().includes(q)) : [];
+  const date = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  d.innerHTML = `<div class="sh-head"><h2 id="addTitle">${t("Add character")}</h2>` +
+      `<div class="sub" style="white-space:normal">${t("Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.")}</div></div>` +
+    `<div class="sh-body">` +
+      (!b ? `<div class="busy-line"><span class="dot busy"></span>${t("Looking for saved builds…")}</div>` :
+        (b.builds.length > 6 ? `<input type="text" id="adFilter" placeholder="${t("Search")}" value="${esc(AD.filter)}">` : "") +
+        (list.length ? `<div class="build-list" role="listbox">${list.map((x) =>
+          `<button class="build ${AD.sel === x.path ? "on" : ""}" data-p="${esc(x.path)}" role="option" aria-selected="${AD.sel === x.path}">` +
+          `<span class="n">${esc(x.name)}</span><span class="tag">${x.character ? esc(t("used by {name}", { name: x.character })) : ""}</span>` +
+          `<span class="d">${esc([x.ascendancy || x.class, x.level ? t("level {n}", { n: x.level }) : "", date(x.modified), x.folder].filter(Boolean).join(" · "))}</span></button>`).join("")}</div>`
+          : `<div class="empty">${esc(t("No saved builds found. Save the character in Path of Building first. Searched: {dirs}", { dirs: b.dirs.join(", ") || "–" }))}</div>`)) +
+      (AD.sel ? `<label class="sub" style="display:grid;gap:4px;margin:6px 0 4px;white-space:normal">${t("Name in the assistant")}<input type="text" id="adName" value="${esc(AD.name)}" maxlength="64"></label>` : "") +
+    `</div>` +
+    `<div class="sh-foot"><span class="err">${esc(AD.error)}</span><button class="btn" id="adCancel">${t("Cancel")}</button>` +
+      `<button class="btn primary" id="adGo" ${AD.sel && AD.name.trim() && !AD.busy ? "" : "disabled"}>${t("Add")}</button></div>`;
+  d.querySelectorAll(".build").forEach((el) => (el.onclick = () => {
+    AD.sel = el.dataset.p;
+    if (!AD.edited) AD.name = slug(b.builds.find((x) => x.path === AD.sel)?.name || "");
+    AD.error = ""; renderAddChar(); $("adName")?.focus();
+  }));
+  const f = $("adFilter");
+  if (f) f.oninput = () => { AD.filter = f.value; renderAddChar(); const g = $("adFilter"); g.focus(); g.setSelectionRange(g.value.length, g.value.length); };
+  const n = $("adName");
+  if (n) n.oninput = () => { AD.name = n.value; AD.edited = true; $("adGo").disabled = !(AD.sel && AD.name.trim()); };
+  $("adCancel").onclick = () => d.close();
+  $("adGo").onclick = addChar;
+}
+async function addChar() {
+  AD.busy = true; AD.error = ""; renderAddChar();
+  try {
+    const r = await call("/api/characters", { name: AD.name.trim(), build: AD.sel });
+    S.chars = r.characters; fillChars(r.created);
+    $("addDlg").close();
+    pickChar(r.created);
+  } catch (e) { AD.error = e.message; AD.busy = false; renderAddChar(); }
+}
+$("addCharBtn").onclick = openAddChar;
 $("reloadBtn").onclick = () => S.char && pickChar(S.char);
 
 async function init() {
@@ -706,10 +762,11 @@ async function init() {
   }
   if (!S.chars.length) {
     document.body.dataset.v = "overview";
-    $("view-overview").innerHTML = `<div class="msg">${esc(t("No characters yet. Create a folder under characters/ and copy your build XML from Path of Building into it."))}</div>`;
+    $("view-overview").innerHTML = `<div class="msg">${esc(t("No characters yet."))}<br><br><button class="btn primary" id="firstChar">${t("Add character")}</button></div>`;
+    $("firstChar").onclick = openAddChar;
     return;
   }
-  $("charSel").innerHTML = S.chars.map((c) => `<option>${esc(c)}</option>`).join("");
+  fillChars();
   const saved = localStorage.getItem("char");
   const name = S.chars.includes(saved) ? saved : S.chars[0];
   $("charSel").value = name;

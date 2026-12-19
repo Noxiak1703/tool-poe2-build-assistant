@@ -221,6 +221,29 @@ body[data-v="tree"] #view-tree { display: block; }
 /* In the tree view the status capsule and toolbar float over the tree */
 body[data-v="tree"] .status, body[data-v="tree"] .toolbar { background: var(--glass); }
 
+/* ---------- Sheet dialog (add character) ---------- */
+.toolbar .add-char { min-width: 34px; min-height: 34px; padding: 0; font-size: 20px; line-height: 1; box-shadow: none; }
+.sheet { width: min(560px, 94vw); max-height: min(720px, 86dvh); padding: 0; color: var(--text); border-radius: var(--r-surface);
+         background: var(--glass-regular); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+         border: var(--glass-edge); box-shadow: 0 24px 60px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .1); overflow: hidden; }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet::backdrop { background: rgba(0, 0, 0, .45); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.sheet .sh-head { padding: 20px 22px 6px; }
+.sheet .sh-head h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.sheet .sh-body { padding: 8px 22px; overflow: auto; flex: 1; min-height: 0; }
+.sheet .sh-foot { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 18px 18px; }
+.sheet .sh-foot .err { margin-right: auto; font-size: 13px; }
+.sheet input[type=text] { width: 100%; }
+.build-list { margin: 10px 0; display: grid; gap: 2px; }
+.build { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 10px 12px; border-radius: var(--r-inner);
+         cursor: pointer; text-align: left; border: 0; background: transparent; width: 100%; }
+.build:hover { background: var(--fill); }
+.build.on { background: var(--amber-soft); }
+.build .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.build .d { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+.build .tag { color: var(--muted); font-size: 12px; }
+@media (prefers-reduced-transparency: reduce) { .sheet { -webkit-backdrop-filter: none; backdrop-filter: none; background: #1f2124; } }
+
 /* ---------- Chat ---------- */
 .chat { grid-area: chat; display: flex; flex-direction: column; min-height: 0; border-radius: var(--r-surface); overflow: hidden; }
 .chat-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px 20px; min-height: 54px; }

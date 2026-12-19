@@ -79,7 +79,8 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 2. Clone [PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
 3. Clone this repository and install it from its folder: `pip install -e .`
 4. Copy `config.example.toml` to `config.toml` and enter the path to PoB.
-5. Create one folder per character under `characters/`, e.g. `characters/my-ranger/`.
+5. Add characters in the browser UI with **+** next to the character list: it lists the builds saved in Path of Building and links the one you pick.
+   Or by hand: create one folder per character under `characters/`, e.g. `characters/my-ranger/`.
 6. Save the build in PoB and copy the XML file into that folder (exactly one XML per folder).
    PoB saves builds to `Documents\Path of Building (PoE2)\Builds`.
    Or point to a build file that stays up to date, with a `character.toml` in the folder:

@@ -20,7 +20,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import pob
+from . import builds, pob
 from .__main__ import build_xml, read_notes
 from .agent import Assistant
 from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives,
@@ -121,8 +121,23 @@ def make_handler(app: App):
                     return self._tree_image(path)
                 if method == "GET" and not path.startswith("/api/"):
                     return self._static(path)
-                if path == "/api/characters":
+                if path == "/api/characters" and method == "GET":
                     return self._json({"characters": app.names(), "model": app.cfg.model, "language": app.cfg.language})
+                if path == "/api/characters" and method == "POST":
+                    body = self._body()
+                    name = builds.add_character(app.cfg, str(body.get("name") or ""), str(body.get("build") or ""))
+                    return self._json({"created": name, "characters": app.names()})
+                if path == "/api/builds":
+                    linked = {}
+                    for n in app.names():
+                        try:
+                            linked[build_xml(os.path.join(app.cfg.characters_dir, n)).replace("\\", "/").lower()] = n
+                        except ValueError:
+                            pass
+                    found = builds.list_builds(app.cfg)
+                    for b in found:
+                        b["character"] = linked.get(b["path"].lower())
+                    return self._json({"dirs": builds.build_dirs(app.cfg), "builds": found})
                 m = re.fullmatch(r"/api/c/([^/]+)/([\w/]+)", path)
                 if not m:
                     return self._json({"error": "Not found."}, 404)

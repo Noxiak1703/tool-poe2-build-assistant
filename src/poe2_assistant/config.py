@@ -18,6 +18,7 @@ class Config:
     model: str
     characters_dir: str
     language: str
+    builds_dir: str | None = None  # optional extra folder with PoB builds
     tls_cert: str | None = None   # optional: certificate and key so the browser UI also answers https
     tls_key: str | None = None
 
@@ -44,6 +45,7 @@ def load(path: str | None = None) -> Config:
         model=ollama.get("model", "qwen3:30b"),
         characters_dir=characters,
         language=d.get("assistant", {}).get("language", "English"),
+        builds_dir=d.get("pob", {}).get("builds_dir"),
         tls_cert=_path(d.get("server", {}).get("tls_cert")),
         tls_key=_path(d.get("server", {}).get("tls_key")),
     )

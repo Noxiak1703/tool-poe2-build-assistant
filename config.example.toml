@@ -4,6 +4,8 @@
 [pob]
 # Path to your local clone of PathOfBuilding-PoE2 (the folder that contains "src")
 path = "C:/path/to/PathOfBuilding-PoE2"
+# Optional: another folder with saved PoB builds (PoB's own build folders are found automatically)
+# builds_dir = "C:/path/to/Builds"
 
 [ollama]
 url = "http://127.0.0.1:11434"

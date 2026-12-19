@@ -117,6 +117,13 @@ const TRANSLATIONS = {
     "{n} point(s) with path: DPS {dps}, EHP {ehp}": "{n} Punkt(e) mit Weg: DPS {dps}, EHP {ehp}",
     "Attribute nodes on a path are counted without a stat; in game you choose +5 Str, Dex or Int for each.":
       "Attributknoten auf dem Weg zählen ohne Wert; im Spiel wählst du je +5 Stärke, Geschick oder Intelligenz.",
+    "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
+    "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
+      "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",
+    "Looking for saved builds…": "Suche gespeicherte Builds …", "Search": "Suchen", "used by {name}": "genutzt von {name}",
+    "No saved builds found. Save the character in Path of Building first. Searched: {dirs}":
+      "Keine gespeicherten Builds gefunden. Speichere den Charakter zuerst in Path of Building. Gesucht in: {dirs}",
+    "Name in the assistant": "Name im Assistenten", "Cancel": "Abbrechen", "Add": "Hinzufügen",
     "No characters yet. Create a folder under characters/ and copy your build XML from Path of Building into it.":
       "Noch keine Charaktere. Leg einen Ordner unter characters/ an und kopier deine Build-XML aus Path of Building hinein.",
   },
