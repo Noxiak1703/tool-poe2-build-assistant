@@ -39,3 +39,11 @@ def compare_item(pob_path: str, build_xml: str, item_text: str, slot: str = "aut
         return run(pob_path, "compare_item.lua", os.path.abspath(build_xml), path, slot)
     finally:
         os.remove(path)
+
+
+def suggest_passives(pob_path: str, build_xml: str, max_points: int = 4, top: int = 6) -> dict:
+    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "suggest", str(max_points), str(top))
+
+
+def passive_node(pob_path: str, build_xml: str, name: str) -> dict:
+    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "node", name)

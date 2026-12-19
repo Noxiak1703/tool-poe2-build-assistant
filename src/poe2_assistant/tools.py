@@ -36,6 +36,39 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "suggest_passives",
+            "description": "Calculates in Path of Building which unallocated passive nodes within reach give the most "
+                           "damage per point and the most effective HP (EHP) per point, including the points needed for "
+                           "the path to them. Use it for questions like 'where should I put my next points?'.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_points": {"type": "integer",
+                                   "description": "Maximum number of points per suggestion including the path "
+                                                  "(default 4; the user's available points if they mention them)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "evaluate_passive",
+            "description": "Calculates in Path of Building what one passive node does for this character. For an "
+                           "unallocated node: the gain when allocating it including its path. For an allocated node: "
+                           "the loss when removing it (respec), including nodes that are only connected through it.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Exact node name as in the passive tree, e.g. 'Moment of Truth'"},
+                },
+                "required": ["name"],
+            },
+        },
+    },
 ]
 
 # Smaller changes are rounding noise
@@ -130,6 +163,53 @@ def condense_comparison(r: dict) -> dict:
     return out
 
 
+def _passive_entry(n: dict) -> dict:
+    pts = n["points"]
+    out = {
+        # Ready-made text, so the model does not mix up totals and per-point values
+        "summary": f"{n['name']} ({n['type']}, {pts} point{'s' if pts != 1 else ''}): "
+                   f"DPS {n['dpsPercent']:+.1f} %, EHP {n['ehpPercent']:+.1f} %",
+        "stats": n.get("stats") or [],
+        "dps_percent_per_point": n["dpsPercentPerPoint"],
+        "ehp_percent_per_point": n["ehpPercentPerPoint"],
+        "changes": n.get("change") or {},
+    }
+    if n.get("via"):
+        out["path_through"] = n["via"]
+    if n.get("attributeNodesOnPath"):
+        out["attribute_nodes_on_path"] = n["attributeNodesOnPath"]
+    return out
+
+
+def condense_passives(r: dict) -> dict:
+    if "error" in r:
+        return r
+    return {
+        "main_skill": r.get("mainSkill"),
+        "max_points_per_suggestion": r.get("maxPoints"),
+        "best_for_damage": [_passive_entry(n) for n in r.get("bestForDamage") or []],
+        "best_for_defence": [_passive_entry(n) for n in r.get("bestForDefence") or []],
+        "note": r.get("note"),
+    }
+
+
+def condense_passive_node(r: dict) -> dict:
+    if "error" in r:
+        return r
+    n = r["node"]
+    if not n.get("allocated"):
+        return {"main_skill": r.get("mainSkill"), "allocated": False, **_passive_entry(n), "note": r.get("note")}
+    pts = n["pointsFreedIfRemoved"]
+    return {
+        "main_skill": r.get("mainSkill"),
+        "allocated": True,
+        "summary": f"Removing {n['name']} frees {pts} point{'s' if pts != 1 else ''}: "
+                   f"DPS {n['dpsPercentIfRemoved']:+.1f} %, EHP {n['ehpPercentIfRemoved']:+.1f} %",
+        "stats": n.get("stats") or [],
+        "changes_if_removed": n.get("changeIfRemoved") or {},
+    }
+
+
 class Toolbox:
     def __init__(self, pob_path: str, build_xml: str):
         self.pob_path = pob_path
@@ -153,6 +233,13 @@ class Toolbox:
                     return json.dumps({"error": f"There is no [Item {nr}]. Items pasted: {len(self.items)}"})
                 r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], args.get("slot") or "auto")
                 return json.dumps(condense_comparison(r), ensure_ascii=False)
+            if name == "suggest_passives":
+                max_points = min(max(int(args.get("max_points") or 4), 1), 8)  # larger values get slow
+                r = pob.suggest_passives(self.pob_path, self.build_xml, max_points)
+                return json.dumps(condense_passives(r), ensure_ascii=False)
+            if name == "evaluate_passive":
+                r = pob.passive_node(self.pob_path, self.build_xml, str(args.get("name") or ""))
+                return json.dumps(condense_passive_node(r), ensure_ascii=False)
             return json.dumps({"error": f"Unknown tool: {name}"})
         except pob.PobError as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)

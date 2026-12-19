@@ -109,6 +109,24 @@ function M.dpsBySkill(calc, extra)
 	return res
 end
 
+-- Socket group whose damage counts: the main skill selected in PoB, or the strongest
+-- damage skill if the selected one deals no damage (e.g. a buff). Returns index and name.
+function M.mainDamageGroup(calc)
+	local best, bestDps
+	for _, g in ipairs(M.skillGroups()) do
+		local ok, o = pcall(calc, { mainSocketGroup = g.index })
+		local dps = ok and o and (o.CombinedDPS or o.TotalDPS) or 0
+		if g.index == build.mainSocketGroup and dps > 0 then
+			return g.index, g.name
+		end
+		if dps > 0 and (not bestDps or dps > bestDps) then
+			best, bestDps = g, dps
+		end
+	end
+	if best then return best.index, best.name end
+	return build.mainSocketGroup, M.mainSkillName()
+end
+
 function M.itemSummary(item)
 	if not item then return nil end
 	return { name = item.name, base = item.baseName, rarity = item.rarity }

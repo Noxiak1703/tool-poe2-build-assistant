@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.1). Build overview and item comparison work.
+> Status: early development (version 0.2). Build overview, item comparison and passive points work.
 
 ## Purpose
 
@@ -13,8 +13,9 @@ For players who want to make build decisions with real numbers without operating
 
 - Paste an item from the game → comparison with the equipped item (damage per skill, life, EHP, resistances, attributes) → recommendation
 - Summarise the build and point out weaknesses
+- Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
 
-Planned: evaluating passive points and gem options, keeping an upgrade plan per character.
+Planned: evaluating gem options, keeping an upgrade plan per character.
 
 Maintainer: [prevenom](https://github.com/prevenom). Please report questions and bugs as issues.
 
@@ -52,7 +53,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
 | `src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
 | `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
-| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua` |
+| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua` |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
 | `tests/` | Tests that need neither PoB nor Ollama |
 | `config.example.toml` | Example configuration (contains no credentials) |
@@ -101,6 +102,14 @@ poe2-assistant --ask "Summarise my build briefly."
 - **New tool:** see [docs/adding-a-tool.md](docs/adding-a-tool.md).
 - **Tests:** `python -m unittest discover -s tests`
 - **Run time:** every PoB call reloads the build (about 3 seconds); an answer takes 15–35 seconds in total.
+
+## Known limitations
+
+- **Passive suggestions** rate each node on its own (with its path); the gains of several suggestions are not simply additive.
+- Small **attribute nodes** on a path are counted without a stat, because in game you choose +5 Str, Dex or Int for each.
+- **Ascendancy points** are not part of the suggestions.
+- Removing an allocated passive also removes every node that is only connected through it, as in PoB.
+- Item lines that PoB does not understand are listed in the answer and are missing from the calculation.
 
 ## License
 

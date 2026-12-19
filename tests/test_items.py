@@ -9,7 +9,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
 from poe2_assistant.agent import extract_items  # noqa: E402
-from poe2_assistant.tools import condense_comparison, condense_overview  # noqa: E402
+from poe2_assistant.tools import (  # noqa: E402
+    condense_comparison, condense_overview, condense_passive_node, condense_passives)
 
 DAGGER = """Item Class: Daggers
 Rarity: Rare
@@ -102,6 +103,37 @@ class CondenseComparison(unittest.TestCase):
 
     def test_error_is_passed_through(self):
         self.assertEqual(condense_comparison({"error": "broken"}), {"error": "broken"})
+
+
+def _node(**kw):
+    n = {"name": "Moment of Truth", "type": "Notable", "points": 4, "stats": ["40% increased Critical Damage Bonus"],
+         "via": ["Critical Damage", "Critical Damage"], "attributeNodesOnPath": 1, "change": {"dps": 340.6},
+         "dpsPercent": 11.2, "ehpPercent": 0, "dpsPercentPerPoint": 2.8, "ehpPercentPerPoint": 0}
+    n.update(kw)
+    return n
+
+
+class CondensePassives(unittest.TestCase):
+    def test_summary_shows_total_for_all_points(self):
+        out = condense_passives({"mainSkill": "Stab", "maxPoints": 4, "bestForDamage": [_node()], "bestForDefence": []})
+        e = out["best_for_damage"][0]
+        self.assertEqual(e["summary"], "Moment of Truth (Notable, 4 points): DPS +11.2 %, EHP +0.0 %")
+        self.assertEqual(e["dps_percent_per_point"], 2.8)
+        self.assertEqual(e["attribute_nodes_on_path"], 1)
+
+    def test_one_point_is_singular(self):
+        out = condense_passives({"bestForDamage": [_node(points=1, via=[], attributeNodesOnPath=0)], "bestForDefence": []})
+        e = out["best_for_damage"][0]
+        self.assertIn("(Notable, 1 point)", e["summary"])
+        self.assertNotIn("path_through", e)
+        self.assertNotIn("attribute_nodes_on_path", e)
+
+    def test_removing_an_allocated_node(self):
+        r = {"mainSkill": "Stab", "node": {"name": "Moment of Truth", "allocated": True, "pointsFreedIfRemoved": 3,
+                                           "dpsPercentIfRemoved": -10.1, "ehpPercentIfRemoved": 0,
+                                           "changeIfRemoved": {"dps": -300}, "stats": []}}
+        out = condense_passive_node(r)
+        self.assertEqual(out["summary"], "Removing Moment of Truth frees 3 points: DPS -10.1 %, EHP +0.0 %")
 
 
 if __name__ == "__main__":
