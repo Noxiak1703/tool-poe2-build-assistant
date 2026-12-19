@@ -3,8 +3,10 @@
 Results are condensed (changes only, facts precomputed) so the model reads them reliably.
 """
 import json
+import os
 
 from . import pob
+from .plan import Plan, PlanError, progress
 
 TOOLS = [
     {
@@ -82,6 +84,85 @@ TOOLS = [
                     "skill": {"type": "string",
                               "description": "Skill gem name, e.g. 'Blade of Night'. Leave out for the main damage skill."},
                 },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_weak_spots",
+            "description": "Lists facts from the build that point to upgrades: resistances below maximum, missing "
+                           "attributes, empty equipment slots, the items with the oldest (lowest level) base types, and "
+                           "the level and attribute limits for trade searches. Use it when making or reviewing an upgrade plan.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "show_plan",
+            "description": "Shows the character's saved upgrade plan in order, with progress for entries that have a "
+                           "measurable target (checked against the current build).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_plan_entry",
+            "description": "Adds an upgrade to the character's saved plan. Only add what the user asked for or agreed to. "
+                           "Put numbers in 'gain' only if they come from a tool result.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "Short title, e.g. 'Better off-hand dagger'"},
+                    "slot": {"type": "string", "description": "Equipment slot if it is an item upgrade, e.g. 'Weapon 2'"},
+                    "reason": {"type": "string", "description": "Why, in one sentence"},
+                    "gain": {"type": "string", "description": "Measured gain from a tool result, e.g. '+14.1 % DPS (Hit and Run)'"},
+                    "stat": {"type": "string", "description": "Optional measurable target: a stat name from build_overview "
+                                                             "(e.g. 'ColdResist', 'Life', 'TotalEHP') or 'MainSkillDPS'"},
+                    "target": {"type": "number", "description": "Absolute target value for 'stat', above the current value "
+                                                               "(reached when the stat is at least this). Not a percentage gain."},
+                    "search_hints": {"type": "array", "items": {"type": "string"},
+                                     "description": "What to look for when searching, e.g. filters for the trade site"},
+                    "position": {"type": "integer", "description": "Place in the order (1 = first). Default: last"},
+                },
+                "required": ["title"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_plan_entry",
+            "description": "Changes a plan entry: mark it done or open again, move it, or change its text or target.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer", "description": "Entry id, as shown by show_plan (#id)"},
+                    "status": {"type": "string", "enum": ["open", "done"]},
+                    "position": {"type": "integer", "description": "New place in the order (1 = first)"},
+                    "title": {"type": "string"},
+                    "slot": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "gain": {"type": "string"},
+                    "stat": {"type": "string"},
+                    "target": {"type": "number"},
+                    "search_hints": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "remove_plan_entry",
+            "description": "Deletes an entry from the plan. Only when the user asks for it; to finish an entry use update_plan_entry with status 'done'.",
+            "parameters": {
+                "type": "object",
+                "properties": {"id": {"type": "integer", "description": "Entry id (#id)"}},
+                "required": ["id"],
             },
         },
     },
@@ -254,10 +335,45 @@ def condense_gems(r: dict) -> dict:
     }
 
 
+# Slots where the base type sets damage or defences. For jewellery and belts the base level says little
+# (their implicit matters), so they are left out of the base level check.
+BASE_LEVEL_SLOTS = ("Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots")
+
+
+def weak_spots(overview: dict) -> dict:
+    """Facts from the build that point to upgrades. No judgement, only what can be read off the build."""
+    s = overview.get("stats") or {}
+    level = overview.get("level")
+    res_below_max = [f"{k} {s.get(k + 'Resist')} % (missing {s.get('Missing' + k + 'Resist')})"
+                     for k in ("Fire", "Cold", "Lightning") if (s.get(f"Missing{k}Resist") or 0) > 0]
+    missing_attr = {a: s["Req" + a] - s[a] for a in ("Str", "Dex", "Int")
+                    if (s.get("Req" + a) or 0) > (s.get(a) or 0)}
+    bases = [(e["slot"], e["item"]) for e in overview.get("equipment") or []
+             if e["slot"] in BASE_LEVEL_SLOTS and e["item"].get("baseLevel") is not None]
+    bases.sort(key=lambda x: x[1]["baseLevel"])
+    return {
+        "character_level": level,
+        "elemental_resistances_below_max": res_below_max,
+        # Listed apart: chaos resistance starts much lower, so "below max" means something else here
+        "chaos_resistance": f"{s.get('ChaosResist')} % (max {(s.get('ChaosResist') or 0) + (s.get('MissingChaosResist') or 0)} %)",
+        "missing_attributes": missing_attr,
+        "empty_slots": overview.get("emptySlots") or [],
+        "weapons_and_armour_with_lowest_base_level": [
+            f"{slot}: {it['name']} (base level {it['baseLevel']}, {level - it['baseLevel']} below character level)"
+            for slot, it in bases[:4]],
+        "trade_search_limits": {
+            "max_level_requirement": level,
+            "max_attribute_requirements": {a: s.get(a) for a in ("Str", "Dex", "Int")},
+            "note": "Attribute limits are the current totals. If the replaced item gives attributes, the limit is lower by that amount.",
+        },
+    }
+
+
 class Toolbox:
-    def __init__(self, pob_path: str, build_xml: str):
+    def __init__(self, pob_path: str, build_xml: str, character_dir: str | None = None):
         self.pob_path = pob_path
         self.build_xml = build_xml
+        self.character_dir = character_dir or os.path.dirname(os.path.abspath(build_xml))
         self.items: list[str] = []  # item texts as the user pasted them
         self._overview = None
 
@@ -265,12 +381,70 @@ class Toolbox:
         self.items.append(text)
         return len(self.items)
 
+    def overview(self) -> dict:
+        if self._overview is None:
+            self._overview = condense_overview(pob.build_info(self.pob_path, self.build_xml))
+        return self._overview
+
+    def _current_stats(self) -> dict:
+        ov = self.overview()
+        stats = dict(ov.get("stats") or {})
+        stats["MainSkillDPS"] = ov.get("main_damage_skill_dps")
+        return stats
+
+    def _plan_view(self) -> dict:
+        p = Plan(self.character_dir)
+        stats = self._current_stats()
+        entries = []
+        for e in p.entries:
+            v = dict(e)
+            prog = progress(e, stats)
+            if prog:
+                v["progress"] = prog
+            entries.append(v)
+        return {"open": [e for e in entries if e["status"] == "open"],
+                "done": [e for e in entries if e["status"] == "done"]}
+
+    def _plan_run(self, name: str, args: dict) -> str:
+        p = Plan(self.character_dir)
+        fields = {k: args.get(k) for k in ("slot", "reason", "gain", "stat", "target", "search_hints")}
+        if fields.get("stat") or fields.get("target") is not None:
+            stats = self._current_stats()
+            stat = fields.get("stat")
+            if stat is None and name == "update_plan_entry":
+                stat = next((e.get("stat") for e in p.entries if e["id"] == int(args.get("id", 0))), None)
+            if stat not in stats:
+                raise PlanError(f"Unknown stat '{stat}'. Valid: {', '.join(sorted(stats))}")
+            target = fields.get("target")
+            if target is None and name == "update_plan_entry":
+                target = next((e.get("target") for e in p.entries if e["id"] == int(args.get("id", 0))), None)
+            if target is None:
+                raise PlanError("A stat needs a target value.")
+            # A new target that is already reached is almost always a percentage passed as an absolute value
+            if stats[stat] is not None and stats[stat] >= target:
+                raise PlanError(f"Target already reached: {stat} is {stats[stat]} now, target {target}. "
+                                f"The target must be an absolute value above the current one. "
+                                f"For a percentage gain, put it in 'gain' and leave out stat and target.")
+        if name == "add_plan_entry":
+            e = p.add(str(args.get("title") or ""), args.get("position"), **fields)
+            return json.dumps({"added": e, "plan": self._plan_view()}, ensure_ascii=False)
+        if name == "update_plan_entry":
+            e = p.update(int(args.get("id", 0)), args.get("position"), args.get("status"),
+                         title=args.get("title"), **fields)
+            return json.dumps({"updated": e, "plan": self._plan_view()}, ensure_ascii=False)
+        e = p.remove(int(args.get("id", 0)))
+        return json.dumps({"removed": e, "plan": self._plan_view()}, ensure_ascii=False)
+
     def run(self, name: str, args: dict) -> str:
         try:
             if name == "build_overview":
-                if self._overview is None:
-                    self._overview = condense_overview(pob.build_info(self.pob_path, self.build_xml))
-                return json.dumps(self._overview, ensure_ascii=False)
+                return json.dumps(self.overview(), ensure_ascii=False)
+            if name == "find_weak_spots":
+                return json.dumps(weak_spots(self.overview()), ensure_ascii=False)
+            if name == "show_plan":
+                return json.dumps(self._plan_view(), ensure_ascii=False)
+            if name in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):
+                return self._plan_run(name, args)
             if name == "compare_item":
                 nr = int(args.get("item_nr", 0))
                 if not 1 <= nr <= len(self.items):
@@ -288,5 +462,5 @@ class Toolbox:
                 r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""))
                 return json.dumps(condense_gems(r), ensure_ascii=False)
             return json.dumps({"error": f"Unknown tool: {name}"})
-        except pob.PobError as e:
+        except (pob.PobError, PlanError, ValueError) as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)

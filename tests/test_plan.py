@@ -1,0 +1,162 @@
+"""Tests for the upgrade plan and the weak spot check (no PoB, no Ollama).
+
+    python -m unittest discover -s tests
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+
+from poe2_assistant.plan import Plan, PlanError, progress  # noqa: E402
+from poe2_assistant.tools import Toolbox, weak_spots  # noqa: E402
+
+
+class PlanStorage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_add_saves_and_reloads(self):
+        Plan(self.dir).add("Off-hand dagger", slot="Weapon 2", gain="+57 % DPS")
+        p = Plan(self.dir)
+        self.assertEqual([(e["id"], e["title"], e["slot"]) for e in p.entries], [(1, "Off-hand dagger", "Weapon 2")])
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "plan.md")))
+
+    def test_position_and_move(self):
+        p = Plan(self.dir)
+        p.add("A")
+        p.add("B")
+        p.add("C", position=1)
+        self.assertEqual([e["title"] for e in p.entries], ["C", "A", "B"])
+        p.update(1, position=3)  # A (id 1) to the end
+        self.assertEqual([e["title"] for e in Plan(self.dir).entries], ["C", "B", "A"])
+
+    def test_ids_are_not_reused_after_remove(self):
+        p = Plan(self.dir)
+        p.add("A")
+        p.add("B")
+        p.remove(2)
+        self.assertEqual(Plan(self.dir).add("C")["id"], 3)
+
+    def test_done_and_reopen(self):
+        p = Plan(self.dir)
+        p.add("A")
+        self.assertIn("done", p.update(1, status="done"))
+        md = open(os.path.join(self.dir, "plan.md"), encoding="utf-8").read()
+        self.assertIn("~~A~~", md)
+        self.assertNotIn("done", p.update(1, status="open"))
+
+    def test_empty_value_removes_field(self):
+        p = Plan(self.dir)
+        p.add("A", reason="old")
+        self.assertNotIn("reason", p.update(1, reason=""))
+
+    def test_errors(self):
+        p = Plan(self.dir)
+        with self.assertRaises(PlanError):
+            p.add("  ")
+        with self.assertRaises(PlanError):
+            p.update(9, status="done")
+        p.add("A")
+        with self.assertRaises(PlanError):
+            p.update(1, status="later")
+
+
+class Progress(unittest.TestCase):
+    def test_reached_and_not_reached(self):
+        e = {"stat": "ColdResist", "target": 75}
+        self.assertEqual(progress(e, {"ColdResist": 67}), {"current": 67, "target": 75, "reached": False})
+        self.assertTrue(progress(e, {"ColdResist": 75})["reached"])
+
+    def test_without_target(self):
+        self.assertIsNone(progress({"title": "x"}, {}))
+
+    def test_unknown_stat(self):
+        self.assertIn("error", progress({"stat": "Nope", "target": 1}, {}))
+
+
+OVERVIEW = {
+    "level": 64,
+    "stats": {"FireResist": 75, "ColdResist": 67, "LightningResist": 74, "ChaosResist": 0,
+              "MissingFireResist": 0, "MissingColdResist": 8, "MissingLightningResist": 1, "MissingChaosResist": 75,
+              "Str": 96, "Dex": 97, "Int": 40, "ReqStr": 0, "ReqDex": 60, "ReqInt": 44, "Life": 2104},
+    "equipment": [
+        {"slot": "Body Armour", "item": {"name": "Coat", "baseLevel": 15}},
+        {"slot": "Helmet", "item": {"name": "Hood", "baseLevel": 33}},
+        {"slot": "Charm 1", "item": {"name": "Charm", "baseLevel": 1}},
+        {"slot": "Ring 2", "item": {"name": "Ruby Ring", "baseLevel": 8}},
+    ],
+    "emptySlots": ["Belt"],
+    "main_damage_skill_dps": 3036.5,
+}
+
+
+class WeakSpots(unittest.TestCase):
+    def test_facts(self):
+        w = weak_spots(OVERVIEW)
+        self.assertEqual(w["elemental_resistances_below_max"], ["Cold 67 % (missing 8)", "Lightning 74 % (missing 1)"])
+        self.assertEqual(w["chaos_resistance"], "0 % (max 75 %)")
+        self.assertEqual(w["missing_attributes"], {"Int": 4})
+        self.assertEqual(w["empty_slots"], ["Belt"])
+        # Only weapons and armour (no charms, no jewellery); oldest base first
+        bases = w["weapons_and_armour_with_lowest_base_level"]
+        self.assertEqual(bases[0], "Body Armour: Coat (base level 15, 49 below character level)")
+        self.assertEqual(len(bases), 2)
+        self.assertEqual(w["trade_search_limits"]["max_level_requirement"], 64)
+
+
+class PlanTools(unittest.TestCase):
+    """The plan tools through the Toolbox, with a fixed overview instead of PoB."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.box = Toolbox("unused", os.path.join(self.tmp.name, "build.xml"), self.tmp.name)
+        self.box._overview = OVERVIEW
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_tool(self, name, **args):
+        return json.loads(self.box.run(name, args))
+
+    def test_add_with_target_shows_progress(self):
+        out = self.run_tool("add_plan_entry", title="Cold res to max", stat="ColdResist", target=75)
+        self.assertEqual(out["plan"]["open"][0]["progress"], {"current": 67, "target": 75, "reached": False})
+
+    def test_main_skill_dps_target(self):
+        out = self.run_tool("add_plan_entry", title="4k DPS", stat="MainSkillDPS", target=4000)
+        self.assertEqual(out["plan"]["open"][0]["progress"], {"current": 3036.5, "target": 4000, "reached": False})
+
+    def test_percentage_as_target_is_rejected(self):
+        # "+14.1 % DPS" passed as target 14.1 would count as reached at once
+        out = self.run_tool("add_plan_entry", title="Hit and Run", stat="MainSkillDPS", target=14.1)
+        self.assertIn("Target already reached", out["error"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "plan.json")))
+
+    def test_changing_target_is_checked_against_stored_stat(self):
+        self.run_tool("add_plan_entry", title="Cold", stat="ColdResist", target=75)
+        self.assertIn("Target already reached", self.run_tool("update_plan_entry", id=1, target=60)["error"])
+        self.assertEqual(self.run_tool("update_plan_entry", id=1, target=76)["updated"]["target"], 76)
+
+    def test_unknown_stat_is_rejected(self):
+        out = self.run_tool("add_plan_entry", title="x", stat="Damage", target=1)
+        self.assertIn("Unknown stat", out["error"])
+
+    def test_stat_needs_target(self):
+        self.assertIn("needs a target", self.run_tool("add_plan_entry", title="x", stat="Life")["error"])
+
+    def test_done_moves_to_done_list(self):
+        self.run_tool("add_plan_entry", title="A")
+        out = self.run_tool("update_plan_entry", id=1, status="done")
+        self.assertEqual([e["title"] for e in out["plan"]["done"]], ["A"])
+        self.assertEqual(out["plan"]["open"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.3). Build overview, item comparison, passive points and support gems work.
+> Status: early development (version 0.4). Build overview, item comparison, passive points, support gems and the upgrade plan work.
 
 ## Purpose
 
@@ -15,8 +15,9 @@ For players who want to make build decisions with real numbers without operating
 - Summarise the build and point out weaknesses
 - Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
 - Support gems: what each current support of a skill is worth, which supports would add the most, and the best swap for the weakest one
+- Upgrade plan per character: an ordered list of planned upgrades that the assistant keeps for you. Entries can have a measurable target (e.g. cold resistance 75), which is checked against the current build. A weak spot check lists facts for the plan: resistances below maximum, missing attributes, empty slots, weapons and armour with old base types, and the level and attribute limits for trade searches.
 
-Planned: keeping an upgrade plan per character, an easier way to update the build after a re-import.
+Planned: an easier way to update the build after a re-import.
 
 Maintainer: [prevenom](https://github.com/prevenom). Please report questions and bugs as issues.
 
@@ -52,6 +53,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/__main__.py` | Terminal entry point, character selection, reading notes |
 | `src/poe2_assistant/agent.py` | Conversation loop with Ollama, system prompt, item detection |
 | `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
+| `src/poe2_assistant/plan.py` | Upgrade plan per character (`plan.json`, readable copy `plan.md`) |
 | `src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
 | `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
 | `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua`, `gems.lua` |
@@ -77,6 +79,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 6. Save the build in PoB and copy the XML file into that folder (exactly one XML per folder).
    PoB saves builds to `Documents\Path of Building (PoE2)\Builds`.
 7. Optional: put notes as `.md` files in the same folder (goals, plans). The assistant reads them too.
+   The assistant keeps its upgrade plan in the same folder as `plan.json` and `plan.md`.
 
 ## Usage
 
@@ -113,6 +116,8 @@ poe2-assistant --ask "Summarise my build briefly."
 - Support gems **without a gem tier** in PoB's data are listed separately and never recommended directly: some no longer exist in the live game (e.g. Bleed I-IV), others are lineage supports that only drop.
 - "If added" assumes a free support socket in the skill gem; the tool does not check how many sockets the gem has.
 - The gem rating takes about half a minute, because every candidate needs a full recalculation.
+- **Making a plan** relies on the language model's judgement. With `qwen3:30b` the tool's numbers are reliable, but the model's own priorities are not always sensible (in a test it put chaos resistance first and made up a search value). Best results: ask for specific comparisons first, then tell it which entries to save.
+- Plan targets are "at least" values; a new target that is already reached is rejected, because that is usually a percentage passed as an absolute value.
 - Removing an allocated passive also removes every node that is only connected through it, as in PoB.
 - Item lines that PoB does not understand are listed in the answer and are missing from the calculation.
 

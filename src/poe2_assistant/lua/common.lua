@@ -129,7 +129,9 @@ end
 
 function M.itemSummary(item)
 	if not item then return nil end
-	return { name = item.name, base = item.baseName, rarity = item.rarity }
+	return { name = item.name, base = item.baseName, rarity = item.rarity,
+		baseLevel = item.base and item.base.req and item.base.req.level or nil,  -- level of the base type
+		itemLevel = item.itemLevel }
 end
 
 function M.equipped(slotName)

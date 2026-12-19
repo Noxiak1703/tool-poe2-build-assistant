@@ -14,6 +14,12 @@ for _, slot in ipairs(build.itemsTab.orderedSlots) do
 	end
 end
 
+-- Main equipment slots without an item (Weapon 2 is left out: it is empty with a two-handed weapon)
+local emptySlots = {}
+for _, slotName in ipairs({ "Weapon 1", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }) do
+	if not C.equipped(slotName) then emptySlots[#emptySlots + 1] = slotName end
+end
+
 C.emit({
 	class = build.spec.curClassName,
 	ascendancy = build.spec.curAscendClassName,
@@ -22,5 +28,6 @@ C.emit({
 	stats = C.stats(base),
 	dps = C.dpsBySkill(calc),
 	equipment = equipment,
+	emptySlots = emptySlots,
 	skills = C.skillGroups(),
 })

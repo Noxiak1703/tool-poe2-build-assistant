@@ -73,7 +73,7 @@ def main() -> int:
     except config.ConfigError as e:
         sys.exit(str(e))
     path = pick_character(cfg.characters_dir, a.character)
-    assistant = Assistant(cfg.ollama_url, cfg.model, Toolbox(cfg.pob_path, build_xml(path)), read_notes(path),
+    assistant = Assistant(cfg.ollama_url, cfg.model, Toolbox(cfg.pob_path, build_xml(path), path), read_notes(path),
                           language=cfg.language, log=lambda s: print(s, file=sys.stderr))
     print(f"Character: {os.path.basename(path)} · Model: {cfg.model}", file=sys.stderr)
 
