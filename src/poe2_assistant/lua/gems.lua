@@ -2,13 +2,16 @@
 -- supports would add the most, and the best swap for the weakest current support.
 -- Arguments: 1 = path to the build XML, 2 = skill name (optional, default: main damage skill),
 --            3 = how many candidates to return, 4 = highest gem tier to consider (optional),
---            5 = mode: "zero" lists the supports of every damage skill that add no damage
+--            5 = mode: "zero" lists the supports of every damage skill that add no damage,
+--            6 = extra support sockets to fill (optional): the best combination is built step by step,
+--                and supports that add no damage are replaced first
 local C = dofile(POBTOOL_DIR .. "/common.lua")
 C.loadBuild(POBTOOL_ARGS[1])
 
 local top = tonumber(POBTOOL_ARGS[3]) or 6
 local maxTier = tonumber(POBTOOL_ARGS[4])
 local mode = POBTOOL_ARGS[5] or ""
+local extraSockets = math.max(0, math.min(5, tonumber(POBTOOL_ARGS[6]) or 0))
 
 if mode == "zero" then
 	-- Supports whose removal changes the skill's damage by less than 0.05 %
@@ -203,6 +206,60 @@ end
 dps()
 table.sort(swaps, function(a, b) return a.dpsPercent > b.dpsPercent end)
 
+-- 4. Best combination for extra sockets: supports without damage are taken out, then the free sockets
+-- (extra ones plus the freed ones) are filled one by one with the candidate that adds the most on top
+-- of those already chosen. Only the 15 best single candidates are tried after the first step.
+local fill = nil
+if extraSockets > 0 then
+	local removed, chosen, steps = {}, {}, {}
+	for _, cur in ipairs(current) do
+		if math.abs(cur.dpsPercentIfRemoved) < 0.05 then
+			cur.gem.enabled = false
+			removed[#removed + 1] = cur.name
+		end
+	end
+	local slots = extraSockets + #removed
+	-- Supports with a usage condition are left out: PoB counts them as always active (upper bound only)
+	local pool = {}
+	for _, c in ipairs(verified) do
+		if not c.usageCondition and #pool < 15 then pool[#pool + 1] = c end
+	end
+	local chosenFam = {}
+	for _, cur in ipairs(current) do
+		if cur.gem.enabled ~= false then
+			for f in pairs(families(cur.gem.gemData.grantedEffect)) do chosenFam[f] = true end
+		end
+	end
+	for step = 1, slots do
+		local best, bestV, bestMana
+		for _, c in ipairs(pool) do
+			local clash = false
+			for f in pairs(families(c.gemData.grantedEffect)) do if chosenFam[f] then clash = true end end
+			if not c.taken and not clash then
+				local v, mana = tryWith(c.gemData)
+				if v and (not bestV or v > bestV) then best, bestV, bestMana = c, v, mana end
+			end
+		end
+		if not best or bestV <= (steps[#steps] and steps[#steps].dps or base) * 1.001 then break end
+		best.taken = true
+		for f in pairs(families(best.gemData.grantedEffect)) do chosenFam[f] = true end
+		local gem = newGem(best.gemData)
+		table.insert(group.gemList, gem)
+		chosen[#chosen + 1] = gem
+		build.skillsTab:ProcessSocketGroup(group)
+		steps[#steps + 1] = { add = best.name, tier = best.tier, dps = bestV, dpsPercentTotal = pct(bestV), manaPerSecond = bestMana,
+			usageCondition = best.usageCondition }
+	end
+	-- Undo everything
+	for _ = 1, #chosen do table.remove(group.gemList) end
+	for _, cur in ipairs(current) do cur.gem.enabled = true end
+	for _, c in ipairs(pool) do c.taken = nil end
+	build.skillsTab:ProcessSocketGroup(group)
+	for _, st in ipairs(steps) do st.dps = round(st.dps) end
+	fill = { extraSockets = extraSockets, removed = removed, steps = steps,
+		dpsPercentTotal = steps[#steps] and steps[#steps].dpsPercentTotal or 0 }
+end
+
 local function strip(list, n)
 	local res = {}
 	for i = 1, math.min(n, #list) do
@@ -227,6 +284,7 @@ C.emit({
 	dps = round(base),
 	manaPerSecond = baseMana and round(baseMana) or nil,
 	maxTier = maxTier,
+	bestCombination = fill,
 	currentSupports = strip(current, #current),
 	bestToAdd = strip(verified, top),
 	bestSwaps = strip(swaps, top),

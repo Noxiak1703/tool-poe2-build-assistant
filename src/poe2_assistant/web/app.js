@@ -318,6 +318,16 @@ async function compareItem() {
 const usageNote = (x) => x.usageCondition
   ? `<br><span style="color:var(--warn)">${esc(t("PoB counts this bonus as if always active. Gem text (English): {text}", { text: x.usageCondition }))}</span>` : "";
 
+// Supports in use per skill (PoB does not know the number of support sockets; this is a lower bound)
+function supportsInUse(skill) {
+  const g = (S.ov?.skills || []).find((x) => x.name === skill);
+  return g ? g.gems.filter((x) => x.support && x.enabled).length : 0;
+}
+function gemSocketOptions(skill) {
+  const n = supportsInUse(skill);
+  return Array.from({ length: Math.max(0, 6 - n) }, (_, i) => n + i).map((v) =>
+    `<option value="${v}" ${v === (S.gemSockets && S.gemSockets >= n ? S.gemSockets : n) ? "selected" : ""}>${v === n ? t("as now ({n})", { n }) : v}</option>`).join("");
+}
 // Mana cost per second of the skill before and after a change (matters when mana runs short)
 const manaNote = (g, x) => (g.manaPerSecond != null && x.manaPerSecond != null && Math.abs(x.manaPerSecond - g.manaPerSecond) >= 0.5)
   ? ` · ${esc(t("mana {a} → {b}/s", { a: fmt(g.manaPerSecond, 1), b: fmt(x.manaPerSecond, 1) }))}` : "";
@@ -329,6 +339,7 @@ function renderGems() {
     `<div class="panel" style="margin-bottom:14px"><div class="form"><div class="line">` +
     `<label>${t("Skill")} <select id="gemSkill">${names.map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` +
     `<label>${t("Gem tiers")} <select id="gemTier">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option value="${n}" ${n === (S.gemTier || 0) ? "selected" : ""}>${n ? t("up to tier {n}", { n }) : t("All tiers")}</option>`).join("")}</select></label>` +
+    `<label>${t("Support sockets")} <select id="gemSockets">${gemSocketOptions(cur)}</select></label>` +
     `<button class="btn primary" id="gemGo" style="align-self:end" ${S.gemsBusy ? "disabled" : ""}>${t("Calculate")}</button>` +
     `<span class="sub" style="align-self:end;padding-bottom:8px">${t("Takes about half a minute.")}</span></div></div></div>`;
   const g = S.gems;
@@ -336,6 +347,13 @@ function renderGems() {
   else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>`;
   else if (g) {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
+    const combo = g.bestCombination;
+    if (combo) html += `<section class="panel" style="margin-bottom:14px"><h2>${t("Best combination")}<span class="sub">${esc(t("{n} more sockets", { n: combo.extraSockets }))}</span></h2>` +
+      `<div class="hero"><div class="value ${sign(combo.dpsPercentTotal)}" style="font-size:36px">${pct(combo.dpsPercentTotal)}<small>${esc(g.skill)} DPS</small></div></div>` +
+      (combo.removed.length ? `<div class="fact"><span class="dot warn"></span>${esc(t("Out first (adds no damage): {list}", { list: combo.removed.join(", ") }))}</div>` : "") +
+      `<div class="rows">` + combo.steps.map((st, i) => `<div class="row"><span class="n">${i + 1}. ${esc(st.add)}</span><span class="v pos">${pct(st.dpsPercentTotal)}</span>` +
+        `<span class="d">${t("tier {n}", { n: st.tier })} · ${t("in total so far")}${usageNote(st)}</span></div>`).join("") + `</div>` +
+      `<div class="note">${t("Calculated together: each support on top of the ones before it. PoB does not know how many sockets your gem has.")}</div></section>`;
     html += `<div class="grid same-height">` +   // fixed order: current supports, swaps, additions; then settings
       `<section class="panel"><h2>${t("Current supports")}<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
         (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${Math.abs(x.dpsPercentIfRemoved) < 0.05 ? "warn-text" : ""}">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${Math.abs(x.dpsPercentIfRemoved) < 0.05 ? t("adds no damage in PoB") : t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
@@ -355,13 +373,16 @@ function renderGems() {
   } else html += `<div class="empty">${t("Pick a skill and press Calculate.")}</div>`;
   el.innerHTML = html;
   $("gemGo").onclick = loadGems;
+  $("gemSkill").onchange = () => { S.gemSkill = $("gemSkill").value; S.gemSockets = 0; $("gemSockets").innerHTML = gemSocketOptions(S.gemSkill); };
 }
 async function loadGems() {
   const skill = $("gemSkill").value;
   S.gemTier = Number($("gemTier").value) || 0;  // read before the view is drawn again
   S.gemSkill = skill;
+  S.gemSockets = Number($("gemSockets").value) || 0;
+  const extra = Math.max(0, S.gemSockets - supportsInUse(skill));
   S.gemsBusy = true; renderGems(); setBusy("Rating support gems", true);
-  try { S.gems = await call(api("gems") + "?skill=" + encodeURIComponent(skill) + "&maxTier=" + S.gemTier); }
+  try { S.gems = await call(api("gems") + "?skill=" + encodeURIComponent(skill) + "&maxTier=" + S.gemTier + "&extra=" + extra); }
   catch (e) { S.gems = { error: e.message }; }
   S.gemsBusy = false; setBusy("Rating support gems", false);
   if (S.view === "gems") renderGems();

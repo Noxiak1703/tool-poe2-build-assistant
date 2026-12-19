@@ -79,9 +79,9 @@ def passive_node(pob_path: str, build_xml: str, name: str, config: str | None = 
 
 
 def gem_options(pob_path: str, build_xml: str, skill: str = "", top: int = 6, max_tier: int = 0,
-                config: str | None = None) -> dict:
+                extra_sockets: int = 0, config: str | None = None) -> dict:
     return run(pob_path, "gems.lua", os.path.abspath(build_xml), skill, str(top), str(max_tier or ""), "",
-               timeout=600, config=config)
+               str(extra_sockets or ""), timeout=600, config=config)
 
 
 def supports_without_damage(pob_path: str, build_xml: str, config: str | None = None) -> dict:

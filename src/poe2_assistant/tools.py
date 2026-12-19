@@ -120,6 +120,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "total_support_sockets": {"type": "integer", "description": "Only when the skill gets more support sockets (e.g. 4 after a Greater Jeweller's Orb): the best combination of supports for that many sockets is calculated together."},
                     "max_tier": {"type": "integer", "description": "Only consider supports up to this gem tier (e.g. 5 for uncut supports of tier 1-5). Optional."},
                     "skill": {"type": "string",
                               "description": "Skill gem name, e.g. 'Blade of Night'. Leave out for the main damage skill."},
@@ -526,6 +527,15 @@ def condense_gems(r: dict, mana_regen: float | None = None, supports_per_skill: 
         "best_swaps": [f"Replace {s['remove']} with {s['add']} (tier {s['tier']}): DPS {s['dpsPercent']:+.1f} %{mana(s)}"
                        + _usage_warning(s)
                        for s in r.get("bestSwaps") or [] if s["dpsPercent"] > 0],  # swaps that lose damage are no option
+        **({"best_combination": {
+            "extra_sockets": r["bestCombination"]["extraSockets"],
+            "replaced_supports_without_damage": r["bestCombination"]["removed"],
+            "add_in_this_order": [f"{st['add']} (tier {st['tier']}): DPS {st['dpsPercentTotal']:+.1f} % in total so far"
+                                  + _usage_warning(st) for st in r["bestCombination"]["steps"]],
+            "dps_percent_total": r["bestCombination"]["dpsPercentTotal"],
+            "note": "Calculated together by PoB: each support is added on top of the ones before it. Supports that "
+                    "add no damage were replaced first, so they free a socket too.",
+        }} if r.get("bestCombination") else {}),
         "mana_per_second_now": base_mana, "mana_regeneration_per_second": mana_regen,
         **({"max_tier": r["maxTier"]} if r.get("maxTier") else {}),
         **({"supports_in_use_per_skill": supports_per_skill,
@@ -740,11 +750,15 @@ class Toolbox:
                                  "needs; levels marked available_now=false cannot be used yet.")
                 return json.dumps(r, ensure_ascii=False)
             if name == "gem_options":
-                r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""),
-                                    max_tier=int(args.get("max_tier") or 0), config=self.config)
                 ov = self.overview()
                 per_skill = {g["name"]: sum(1 for x in g.get("gems") or [] if x.get("support") and x.get("enabled"))
                              for g in ov.get("skills") or []}
+                skill = str(args.get("skill") or "")
+                total = int(args.get("total_support_sockets") or 0)
+                in_use = per_skill.get(skill) if skill else per_skill.get(ov.get("main_damage_skill"))
+                extra = max(0, total - (in_use or 0)) if total else 0
+                r = pob.gem_options(self.pob_path, self.build_xml, skill, max_tier=int(args.get("max_tier") or 0),
+                                    extra_sockets=extra, config=self.config)
                 return json.dumps(condense_gems(r, (ov.get("stats") or {}).get("ManaRegenRecovery"), per_skill),
                                   ensure_ascii=False)
             return json.dumps({"error": f"Unknown tool: {name}"})
