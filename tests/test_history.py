@@ -47,6 +47,16 @@ class History(unittest.TestCase):
         self.assertEqual(len(history.load(self.dir)), 1)
         self.assertEqual(history.load(self.dir)[0]["buildTime"], 150)
 
+    def test_rounding_and_missing_values_are_no_change(self):
+        a = history.snapshot(overview(life=2100))
+        b = dict(a, stats={"Life": 2100.3, "ColdResist": None}, dps=a["dps"] + 0.2)
+        self.assertEqual(history.diff(a, b), [])
+
+    def test_partial_gem_lists_compare_only_shared_gems(self):
+        a = dict(history.snapshot(overview()), gems={"Stab": 15}, activeGemsOnly=True)
+        b = dict(history.snapshot(overview()), gems={"Stab": 15, "Support I": 1})
+        self.assertEqual(history.diff(a, b), [])
+
     def test_errors_are_not_recorded(self):
         self.assertFalse(history.record(self.dir, {"error": "x"}, 100))
 

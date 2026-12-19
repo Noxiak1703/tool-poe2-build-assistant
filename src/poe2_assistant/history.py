@@ -36,15 +36,23 @@ def diff(a: dict, b: dict) -> list[dict]:
         x, y = a.get("equipment", {}).get(slot), b.get("equipment", {}).get(slot)
         if x != y:
             out.append({"kind": "item", "slot": slot, "from": x, "to": y})
-    for name in sorted(set(a.get("gems", {})) | set(b.get("gems", {}))):
+    names = set(a.get("gems", {})) | set(b.get("gems", {}))
+    # Snapshots taken over from another tool may list only active skill gems: compare just those
+    for partial in (a, b):
+        if partial.get("activeGemsOnly"):
+            names &= set(partial.get("gems", {}))
+    for name in sorted(names):
         x, y = a.get("gems", {}).get(name), b.get("gems", {}).get(name)
         if x != y:
             out.append({"kind": "gem", "name": name, "from": x, "to": y})
-    if a.get("dps") != b.get("dps"):
+    def moved(x, y):  # differences below 0.5 are rounding, not a change
+        return x is not None and y is not None and abs(y - x) >= 0.5
+
+    if moved(a.get("dps"), b.get("dps")):
         out.append({"kind": "stat", "key": "dps", "skill": b.get("mainSkill"), "from": a.get("dps"), "to": b.get("dps")})
     for k in STATS:
         x, y = a.get("stats", {}).get(k), b.get("stats", {}).get(k)
-        if x != y:
+        if moved(x, y):  # a value one snapshot does not have is not a change either
             out.append({"kind": "stat", "key": k, "from": x, "to": y})
     return out
 
