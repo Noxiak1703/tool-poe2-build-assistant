@@ -1,11 +1,46 @@
 -- Support gem options for one skill: what each current support is worth, which other
 -- supports would add the most, and the best swap for the weakest current support.
 -- Arguments: 1 = path to the build XML, 2 = skill name (optional, default: main damage skill),
---            3 = how many candidates to return
+--            3 = how many candidates to return, 4 = highest gem tier to consider (optional),
+--            5 = mode: "zero" lists the supports of every damage skill that add no damage
 local C = dofile(POBTOOL_DIR .. "/common.lua")
 C.loadBuild(POBTOOL_ARGS[1])
 
 local top = tonumber(POBTOOL_ARGS[3]) or 6
+local maxTier = tonumber(POBTOOL_ARGS[4])
+local mode = POBTOOL_ARGS[5] or ""
+
+if mode == "zero" then
+	-- Supports whose removal changes the skill's damage by less than 0.05 %
+	local res = {}
+	for _, sg in ipairs(C.skillGroups()) do
+		local g = build.skillsTab.socketGroupList[sg.index]
+		local function d()
+			build.mainSocketGroup = sg.index
+			build.buildFlag = true
+			runCallback("OnFrame")
+			local o = build.calcsTab.mainOutput
+			return o.CombinedDPS or o.TotalDPS or 0
+		end
+		local base = d()
+		if base > 0 then
+			for _, gem in ipairs(g.gemList or {}) do
+				local ge = gem.gemData and gem.gemData.grantedEffect
+				if ge and ge.support and gem.enabled ~= false then
+					gem.enabled = false
+					local without = d()
+					gem.enabled = true
+					if math.abs(without / base - 1) < 0.0005 then
+						res[#res + 1] = { skill = sg.name, support = gem.nameSpec }
+					end
+				end
+			end
+			d()
+		end
+	end
+	C.emit({ supportsWithoutDamage = res })
+	return
+end
 local calc = build.calcsTab:GetMiscCalculator()
 local idx, skillName = C.mainDamageGroup(calc)
 local wanted = POBTOOL_ARGS[2]
@@ -22,6 +57,7 @@ end
 
 local group = build.skillsTab.socketGroupList[idx]
 local function round(v) return math.floor(v * 10 + 0.5) / 10 end
+lastMana = nil
 
 -- Full recalculation (gem changes need it; the lightweight calculator keeps the old skill setup)
 local function dps()
@@ -29,10 +65,12 @@ local function dps()
 	build.buildFlag = true
 	runCallback("OnFrame")
 	local o = build.calcsTab.mainOutput
+	lastMana = o.ManaPerSecondCost  -- mana cost per second of this setup
 	return o.CombinedDPS or o.TotalDPS or 0
 end
 
 local base = dps()
+local baseMana = lastMana
 if base <= 0 then
 	C.emit({ error = "'" .. skillName .. "' deals no damage in PoB, so supports cannot be rated by damage." })
 	return
@@ -76,8 +114,10 @@ for _, gem in ipairs(group.gemList) do
 		inGroup[gem.gemData.grantedEffect.id] = true
 		gem.enabled = false
 		local without = dps()
+		local manaWithout = lastMana
 		gem.enabled = true
-		current[#current + 1] = { name = gem.nameSpec, gem = gem, dpsPercentIfRemoved = pct(without) }
+		current[#current + 1] = { name = gem.nameSpec, gem = gem, tier = gem.gemData.Tier, dpsPercentIfRemoved = pct(without),
+			manaPerSecondIfRemoved = manaWithout and round(manaWithout) or nil }
 	end
 end
 dps()
@@ -99,10 +139,11 @@ local function tryWith(gemData, disable)
 	if disable then disable.enabled = false end
 	build.skillsTab:ProcessSocketGroup(group)
 	local ok, v = pcall(dps)
+	local mana = lastMana
 	table.remove(group.gemList)
 	if disable then disable.enabled = true end
 	build.skillsTab:ProcessSocketGroup(group)
-	return ok and v or nil
+	return ok and v or nil, mana and round(mana) or nil
 end
 
 local candidates = {}
@@ -110,10 +151,11 @@ local seenName, evaluated = {}, 0
 for _, gemData in pairs(data.gems) do
 	local ge = gemData.grantedEffect
 	if ge and ge.support and not ge.legacy and not ge.hidden and not inGroup[ge.id] and not seenName[gemData.name]
-		and calcLib.canGrantedEffectSupportActiveSkill(ge, activeSkill) then
+		and calcLib.canGrantedEffectSupportActiveSkill(ge, activeSkill)
+		and (not maxTier or not gemData.Tier or gemData.Tier == 0 or gemData.Tier <= maxTier) then
 		seenName[gemData.name] = true
 		evaluated = evaluated + 1
-		local v = tryWith(gemData)
+		local v, mana = tryWith(gemData)
 		if v and v > base * 1.001 then
 			local sameFamily
 			local fam = families(ge)
@@ -125,7 +167,7 @@ for _, gemData in pairs(data.gems) do
 			candidates[#candidates + 1] = {
 				name = gemData.name, gemData = gemData, tier = gemData.Tier,
 				usageCondition = C.hasUsageCondition(ge) and ge.description or nil,
-				dpsPercentIfAdded = pct(v),
+				dpsPercentIfAdded = pct(v), manaPerSecond = mana,
 				replacesSameFamily = sameFamily,
 				usedInOtherSkills = usedIn[ge.id],
 			}
@@ -143,21 +185,21 @@ for _, c in ipairs(candidates) do
 	table.insert((c.tier and c.tier > 0) and verified or unverified, c)
 end
 
--- 3. Best swaps: replace the weakest current support with one of the best verified candidates
+-- 3. Best swaps: every current support against the 15 best verified candidates (the weakest support is
+-- not always the one to replace: a strong support can still lose to a much stronger one)
 local swaps = {}
-local weakest = current[1]
-if weakest then
-	for i = 1, math.min(top, #verified) do
+for _, cur in ipairs(current) do
+	for i = 1, math.min(15, #verified) do
 		local c = verified[i]
-		local v = tryWith(c.gemData, weakest.gem)
+		local v, mana = tryWith(c.gemData, cur.gem)
 		if v then
-			swaps[#swaps + 1] = { remove = weakest.name, add = c.name, dpsPercent = pct(v), tier = c.tier,
-				usageCondition = c.usageCondition }
+			swaps[#swaps + 1] = { remove = cur.name, add = c.name, dpsPercent = pct(v), tier = c.tier,
+				manaPerSecond = mana, usageCondition = c.usageCondition }
 		end
 	end
-	dps()
-	table.sort(swaps, function(a, b) return a.dpsPercent > b.dpsPercent end)
 end
+dps()
+table.sort(swaps, function(a, b) return a.dpsPercent > b.dpsPercent end)
 
 local function strip(list, n)
 	local res = {}
@@ -181,6 +223,8 @@ end
 C.emit({
 	skill = skillName,
 	dps = round(base),
+	manaPerSecond = baseMana and round(baseMana) or nil,
+	maxTier = maxTier,
 	currentSupports = strip(current, #current),
 	bestToAdd = strip(verified, top),
 	bestSwaps = strip(swaps, top),

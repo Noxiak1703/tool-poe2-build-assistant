@@ -318,13 +318,17 @@ async function compareItem() {
 const usageNote = (x) => x.usageCondition
   ? `<br><span style="color:var(--warn)">${esc(t("PoB counts this bonus as if always active. Gem text (English): {text}", { text: x.usageCondition }))}</span>` : "";
 
+// Mana cost per second of the skill before and after a change (matters when mana runs short)
+const manaNote = (g, x) => (g.manaPerSecond != null && x.manaPerSecond != null && Math.abs(x.manaPerSecond - g.manaPerSecond) >= 0.5)
+  ? ` · ${esc(t("mana {a} → {b}/s", { a: fmt(g.manaPerSecond, 1), b: fmt(x.manaPerSecond, 1) }))}` : "";
 function renderGems() {
   const el = $("view-gems"), o = S.ov;
   const names = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
-  const cur = $("gemSkill")?.value || o?.main_damage_skill || names[0] || "";
+  const cur = S.gemSkill || $("gemSkill")?.value || o?.main_damage_skill || names[0] || "";
   let html = `<div class="page-head"><h1>${t("Support gems")}</h1><span class="sub">${t("Rated by the skill's damage in Path of Building.")}</span></div>` +
     `<div class="panel" style="margin-bottom:14px"><div class="form"><div class="line">` +
     `<label>${t("Skill")} <select id="gemSkill">${names.map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` +
+    `<label>${t("Gem tiers")} <select id="gemTier">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option value="${n}" ${n === (S.gemTier || 0) ? "selected" : ""}>${n ? t("up to tier {n}", { n }) : t("All tiers")}</option>`).join("")}</select></label>` +
     `<button class="btn primary" id="gemGo" style="align-self:end" ${S.gemsBusy ? "disabled" : ""}>${t("Calculate")}</button>` +
     `<span class="sub" style="align-self:end;padding-bottom:8px">${t("Takes about half a minute.")}</span></div></div></div>`;
   const g = S.gems;
@@ -334,14 +338,14 @@ function renderGems() {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
     html += `<div class="grid same-height">` +   // fixed order: current supports, swaps, additions; then settings
       `<section class="panel"><h2>${t("Current supports")}<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
-        (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
+        (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${Math.abs(x.dpsPercentIfRemoved) < 0.05 ? "warn-text" : ""}">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${Math.abs(x.dpsPercentIfRemoved) < 0.05 ? t("adds no damage in PoB") : t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
       `<section class="panel"><h2>${t("Best swaps")}</h2><div class="rows">` +
         (swaps.length ? swaps.map((x) => `<div class="row"><span class="n">${esc(x.add)} <span class="muted">${esc(t("for {gem}", { gem: x.remove }))}</span></span>` +
-          `<span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercent)}</span><span class="d">${t("tier {n}", { n: x.tier })}${usageNote(x)}</span></div>`).join("")
+          `<span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercent)}</span><span class="d">${t("tier {n}", { n: x.tier })}${manaNote(g, x)}${usageNote(x)}</span></div>`).join("")
           : `<div class="empty">${t("No swap gains damage.")}</div>`) + `</div></section>` +
       `<section class="panel"><h2>${t("Add if you have a free socket")}</h2><div class="rows">` +
         (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercentIfAdded)}</span>` +
-          `<span class="d">${t("tier {n}", { n: x.tier })}${x.replacesSameFamily ? ` · ${esc(t("same family as {gem}", { gem: x.replacesSameFamily }))}` : ""}${x.usedInOtherSkills ? ` · ${esc(t("used in {list}", { list: x.usedInOtherSkills.join(", ") }))}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
+          `<span class="d">${t("tier {n}", { n: x.tier })}${manaNote(g, x)}${x.replacesSameFamily ? ` · ${esc(t("same family as {gem}", { gem: x.replacesSameFamily }))}` : ""}${x.usedInOtherSkills ? ` · ${esc(t("used in {list}", { list: x.usedInOtherSkills.join(", ") }))}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
       ((g.config || []).length ? `<section class="panel"><h2>${t("PoB calculates with these settings")}</h2><div class="note" style="margin:0 0 8px">${t("From the build's Configuration tab. Change them in PoB if they do not match how you play.")}</div><div class="rows">` +
         g.config.map((c) => `<div class="row"><span class="n">${esc(c.label)}</span><span class="v muted" style="font-family:var(--ui)">${esc(String(c.value).split("\n")[0])}</span></div>`).join("") + `</div></section>` : "") +
       ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>${t("Check in game first")}</h2>` +
@@ -354,8 +358,10 @@ function renderGems() {
 }
 async function loadGems() {
   const skill = $("gemSkill").value;
+  S.gemTier = Number($("gemTier").value) || 0;  // read before the view is drawn again
+  S.gemSkill = skill;
   S.gemsBusy = true; renderGems(); setBusy("Rating support gems", true);
-  try { S.gems = await call(api("gems") + "?skill=" + encodeURIComponent(skill)); }
+  try { S.gems = await call(api("gems") + "?skill=" + encodeURIComponent(skill) + "&maxTier=" + S.gemTier); }
   catch (e) { S.gems = { error: e.message }; }
   S.gemsBusy = false; setBusy("Rating support gems", false);
   if (S.view === "gems") renderGems();

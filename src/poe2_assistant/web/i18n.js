@@ -192,6 +192,8 @@ const TRANSLATIONS = {
     "The tool knows no prices. Search for the base with these modifiers yourself.": "Das Tool kennt keine Preise. Such die Basis mit diesen Mods selbst.",
     "Item level {n} · {p}/{l} prefixes · {s}/{l} suffixes": "Item-Level {n} · {p}/{l} Prefixe · {s}/{l} Suffixe", "Modifier": "Mod", "Type": "Typ",
     "not recognised": "nicht erkannt", "Use, craft or sell?": "Benutzen, craften oder verkaufen?",
+    "Gem tiers": "Gem-Tiers", "up to tier {n}": "bis Tier {n}", "All tiers": "Alle Tiers", "adds no damage in PoB": "bringt in PoB keinen Schaden",
+    "mana {a} → {b}/s": "Mana {a} → {b}/s",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

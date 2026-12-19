@@ -177,7 +177,9 @@ def make_handler(app: App):
                     return {**r, "condensed": condense_passive_node(r)} if "error" not in r else r
                 if what == "gems":
                     skill = q.get("skill") or ""
-                    return c.cached(f"gems:{skill}", lambda: pob.gem_options(c.cfg.pob_path, c.xml, skill, 8, config=tb.config))
+                    max_tier = int(q.get("maxTier") or 0)
+                    return c.cached(f"gems:{skill}:{max_tier}", lambda: pob.gem_options(c.cfg.pob_path, c.xml, skill, 8,
+                                                                                        max_tier=max_tier, config=tb.config))
                 if what == "plan":
                     return json.loads(tb.run("show_plan", {}))
                 if what == "history":

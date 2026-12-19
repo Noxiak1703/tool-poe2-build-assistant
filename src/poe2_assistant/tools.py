@@ -120,6 +120,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "max_tier": {"type": "integer", "description": "Only consider supports up to this gem tier (e.g. 5 for uncut supports of tier 1-5). Optional."},
                     "skill": {"type": "string",
                               "description": "Skill gem name, e.g. 'Blade of Night'. Leave out for the main damage skill."},
                 },
@@ -495,12 +496,21 @@ def _usage_warning(c: dict) -> str:
             f"as if always active. Gem text: {c['usageCondition']}]")
 
 
-def condense_gems(r: dict) -> dict:
+def condense_gems(r: dict, mana_regen: float | None = None, supports_per_skill: dict | None = None) -> dict:
     if "error" in r:
         return r
+    base_mana = r.get("manaPerSecond")
+    # With a negative mana balance, a support that raises the cost per second matters
+    short = bool(base_mana and mana_regen is not None and base_mana > mana_regen)
+
+    def mana(c: dict) -> str:
+        m = c.get("manaPerSecond")
+        if base_mana is None or m is None or abs(m - base_mana) < 0.5:
+            return ""
+        return f"; mana cost {base_mana} -> {m}/s" + (" (mana balance is already negative)" if short and m > base_mana else "")
 
     def add_line(c: dict) -> str:
-        line = f"{c['name']} (tier {c['tier']}): DPS {c['dpsPercentIfAdded']:+.1f} % if added (needs a free support socket)"
+        line = f"{c['name']} (tier {c['tier']}): DPS {c['dpsPercentIfAdded']:+.1f} % if added (needs a free support socket){mana(c)}"
         if c.get("replacesSameFamily"):
             line += f"; same gem family as {c['replacesSameFamily']}, so it would replace it"
         if c.get("usedInOtherSkills"):
@@ -511,10 +521,16 @@ def condense_gems(r: dict) -> dict:
         "skill": r.get("skill"),
         "dps": r.get("dps"),
         "current_supports": [f"{s['name']}: worth {-s['dpsPercentIfRemoved']:.1f} % DPS (lost if removed)"
+                             + (" - adds no damage in PoB" if abs(s['dpsPercentIfRemoved']) < 0.05 else "")
                              for s in r.get("currentSupports") or []],
-        "best_swaps": [f"Replace {s['remove']} with {s['add']} (tier {s['tier']}): DPS {s['dpsPercent']:+.1f} %"
+        "best_swaps": [f"Replace {s['remove']} with {s['add']} (tier {s['tier']}): DPS {s['dpsPercent']:+.1f} %{mana(s)}"
                        + _usage_warning(s)
                        for s in r.get("bestSwaps") or [] if s["dpsPercent"] > 0],  # swaps that lose damage are no option
+        "mana_per_second_now": base_mana, "mana_regeneration_per_second": mana_regen,
+        **({"max_tier": r["maxTier"]} if r.get("maxTier") else {}),
+        **({"supports_in_use_per_skill": supports_per_skill,
+            "support_sockets_note": "PoB does not know how many support sockets a skill gem has; the number of "
+                                    "supports in use is only a lower bound."} if supports_per_skill else {}),
         "best_to_add": [add_line(c) for c in r.get("bestToAdd") or []],
         "unverified_availability": [f"{c['name']}: DPS {c['dpsPercentIfAdded']:+.1f} % if added"
                                     for c in r.get("unverifiedAvailability") or []],
@@ -668,7 +684,12 @@ class Toolbox:
             if name == "build_overview":
                 return json.dumps(self.overview(), ensure_ascii=False)
             if name == "find_weak_spots":
-                return json.dumps(weak_spots(self.overview()), ensure_ascii=False)
+                w = weak_spots(self.overview())
+                z = pob.supports_without_damage(self.pob_path, self.build_xml, config=self.config)
+                w["supports_without_damage_effect"] = [f"{x['support']} in {x['skill']}" for x in z.get("supportsWithoutDamage") or []]
+                w["supports_note"] = ("These supports add no damage in PoB. They may still do something PoB does not "
+                                      "count; check with gem_options for that skill before replacing them.")
+                return json.dumps(w, ensure_ascii=False)
             if name == "show_plan":
                 return json.dumps(self._plan_view(), ensure_ascii=False)
             if name in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):
@@ -719,8 +740,13 @@ class Toolbox:
                                  "needs; levels marked available_now=false cannot be used yet.")
                 return json.dumps(r, ensure_ascii=False)
             if name == "gem_options":
-                r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""), config=self.config)
-                return json.dumps(condense_gems(r), ensure_ascii=False)
+                r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""),
+                                    max_tier=int(args.get("max_tier") or 0), config=self.config)
+                ov = self.overview()
+                per_skill = {g["name"]: sum(1 for x in g.get("gems") or [] if x.get("support") and x.get("enabled"))
+                             for g in ov.get("skills") or []}
+                return json.dumps(condense_gems(r, (ov.get("stats") or {}).get("ManaRegenRecovery"), per_skill),
+                                  ensure_ascii=False)
             return json.dumps({"error": f"Unknown tool: {name}"})
         except (pob.PobError, PlanError, ValueError) as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)
