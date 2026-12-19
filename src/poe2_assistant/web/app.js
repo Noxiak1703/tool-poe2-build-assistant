@@ -345,7 +345,7 @@ function renderGems() {
           : `<div class="empty">${t("No swap gains damage.")}</div>`) + `</div></section>` +
       `<section class="panel"><h2>${t("Add if you have a free socket")}</h2><div class="rows">` +
         (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercentIfAdded)}</span>` +
-          `<span class="d">${t("tier {n}", { n: x.tier })}${manaNote(g, x)}${x.replacesSameFamily ? ` · ${esc(t("same family as {gem}", { gem: x.replacesSameFamily }))}` : ""}${x.usedInOtherSkills ? ` · ${esc(t("used in {list}", { list: x.usedInOtherSkills.join(", ") }))}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
+          `<span class="d">${t("tier {n}", { n: x.tier })}${manaNote(g, x)}${x.replacesSameFamily ? ` · ${esc(t("same family as {gem}", { gem: x.replacesSameFamily }))}` : ""}${x.usedInOtherSkills ? ` · ${esc(t("lineage, used in {list}", { list: x.usedInOtherSkills.join(", ") }))}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
       ((g.config || []).length ? `<section class="panel"><h2>${t("PoB calculates with these settings")}</h2><div class="note" style="margin:0 0 8px">${t("From the build's Configuration tab. Change them in PoB if they do not match how you play.")}</div><div class="rows">` +
         g.config.map((c) => `<div class="row"><span class="n">${esc(c.label)}</span><span class="v muted" style="font-family:var(--ui)">${esc(String(c.value).split("\n")[0])}</span></div>`).join("") + `</div></section>` : "") +
       ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>${t("Check in game first")}</h2>` +

@@ -93,12 +93,14 @@ local function families(grantedEffect)
 	return set
 end
 
--- Supports used in other skills (in game a support may be limited to one skill; we only report it)
+-- Lineage supports used in other skills: PoB allows one copy of each lineage support (MaxLineageCount,
+-- more with modifiers such as "an additional copy of each lineage support gem"). Normal supports can be
+-- socketed in several skills, so they are not reported.
 local usedIn = {}
 for i, g in ipairs(build.skillsTab.socketGroupList) do
 	if i ~= idx and g.enabled ~= false then
 		for _, gem in ipairs(g.gemList or {}) do
-			if isSupport(gem) then
+			if isSupport(gem) and gem.gemData.grantedEffect.isLineage then
 				local id = gem.gemData.grantedEffect.id
 				usedIn[id] = usedIn[id] or {}
 				table.insert(usedIn[id], (g.gemList[1] and g.gemList[1].nameSpec) or ("Group " .. i))

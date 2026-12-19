@@ -514,7 +514,7 @@ def condense_gems(r: dict, mana_regen: float | None = None, supports_per_skill: 
         if c.get("replacesSameFamily"):
             line += f"; same gem family as {c['replacesSameFamily']}, so it would replace it"
         if c.get("usedInOtherSkills"):
-            line += f"; already used in: {', '.join(c['usedInOtherSkills'])}"
+            line += f"; lineage support already used in: {', '.join(c['usedInOtherSkills'])} (only one copy allowed)"
         return line + _usage_warning(c)
 
     return {
