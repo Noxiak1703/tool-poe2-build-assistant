@@ -99,6 +99,8 @@ Then open http://127.0.0.1:8766. One window for everything: overview, the passiv
 The look follows Apple's 2026 design language: navigation, toolbar, chat and panels float as glass surfaces over the passive tree, which runs edge to edge underneath. With "reduce transparency" turned on in the system settings, the surfaces become solid.
 The interface uses the answer language from `config.toml` (`[assistant] language`); English and German are available. Translations live in `src/poe2_assistant/web/i18n.js`.
 
+Some embedded browsers, for example display widgets, only open `https://` addresses. For those, set a certificate and key under `[server]` in `config.toml`; the server then answers http and https on the same port. The certificate must be trusted on the device and cover the address you open.
+
 To use it from a phone or tablet on your home network, start it with `--host 0.0.0.0` and open `http://<your PC's address>:8766` there. The server has no login: only do this on a network you trust.
 
 ### Terminal

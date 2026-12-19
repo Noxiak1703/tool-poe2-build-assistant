@@ -18,6 +18,8 @@ class Config:
     model: str
     characters_dir: str
     language: str
+    tls_cert: str | None = None   # optional: certificate and key so the browser UI also answers https
+    tls_key: str | None = None
 
 
 def load(path: str | None = None) -> Config:
@@ -42,4 +44,15 @@ def load(path: str | None = None) -> Config:
         model=ollama.get("model", "qwen3:30b"),
         characters_dir=characters,
         language=d.get("assistant", {}).get("language", "English"),
+        tls_cert=_path(d.get("server", {}).get("tls_cert")),
+        tls_key=_path(d.get("server", {}).get("tls_key")),
     )
+
+
+def _path(p: str | None) -> str | None:
+    if not p:
+        return None
+    p = p if os.path.isabs(p) else os.path.join(REPO, p)
+    if not os.path.isfile(p):
+        raise ConfigError(f"File from [server] in config.toml does not exist: {p}")
+    return p

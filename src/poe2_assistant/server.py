@@ -12,6 +12,8 @@ import json
 import mimetypes
 import os
 import re
+import socket
+import ssl
 import threading
 import time
 import traceback
@@ -221,10 +223,37 @@ def make_handler(app: App):
     return Handler
 
 
+class DualServer(ThreadingHTTPServer):
+    """Answers http and, if a certificate is configured, https on the same port.
+    Some embedded browsers (e.g. display widgets) only open https addresses.
+    The first byte of a connection tells whether the browser starts a TLS handshake."""
+    daemon_threads = True
+
+    def __init__(self, addr, handler, cert: str | None = None, key: str | None = None):
+        super().__init__(addr, handler)
+        self.tls = None
+        if cert and key:
+            self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            self.tls.load_cert_chain(cert, key)
+
+    def finish_request(self, request, client_address):
+        if self.tls:
+            try:
+                request.settimeout(5)
+                if request.recv(1, socket.MSG_PEEK) == b"\x16":  # TLS handshake
+                    request = self.tls.wrap_socket(request, server_side=True)
+                request.settimeout(None)
+            except (OSError, ssl.SSLError):
+                return  # e.g. the browser rejected the certificate
+        super().finish_request(request, client_address)
+
+
 def serve(cfg, host: str = "127.0.0.1", port: int = 8766) -> None:
     app = App(cfg)
-    httpd = ThreadingHTTPServer((host, port), make_handler(app))
-    print(f"PoE2 build assistant: http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}  (Ctrl+C to stop)")
+    httpd = DualServer((host, port), make_handler(app), cfg.tls_cert, cfg.tls_key)
+    shown = "127.0.0.1" if host in ("0.0.0.0", "") else host
+    print(f"PoE2 build assistant: http://{shown}:{port}" + (f"  and  https://{shown}:{port}" if httpd.tls else "")
+          + "  (Ctrl+C to stop)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

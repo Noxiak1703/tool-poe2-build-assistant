@@ -16,3 +16,10 @@ dir = "characters"
 [assistant]
 # Language of the answers, e.g. "English" or "German"
 language = "English"
+
+[server]
+# Optional: certificate and private key (PEM) so the browser UI also answers https on the same port.
+# Needed for embedded browsers that only open https addresses. The certificate must be trusted by the
+# browser and cover the address you open (e.g. 127.0.0.1). Keep the key out of the repository.
+# tls_cert = "C:/path/to/cert.pem"
+# tls_key = "C:/path/to/key.pem"
