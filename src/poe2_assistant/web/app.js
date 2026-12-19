@@ -419,15 +419,23 @@ function sizeCanvas() {
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   return r;
 }
+// Fits nodes into the part of the canvas that floating surfaces do not cover (the #treeSafe probe),
+// and returns the view for the whole canvas, which runs underneath those surfaces.
 function fitView(nodes, minPad = 300) {
-  const box = sizeCanvas(), ar = (box.width || 16) / (box.height || 9);
+  const box = sizeCanvas();
+  const sr = $("treeSafe").getBoundingClientRect();
+  const safe = sr.width > 50 && sr.height > 50
+    ? { l: sr.left - box.left, t: sr.top - box.top, w: sr.width, h: sr.height }
+    : { l: 0, t: 0, w: box.width || 16, h: box.height || 9 };
+  const ar = safe.w / safe.h;
   let x0 = Math.min(...nodes.map((n) => n.x)), x1 = Math.max(...nodes.map((n) => n.x));
   let y0 = Math.min(...nodes.map((n) => n.y)), y1 = Math.max(...nodes.map((n) => n.y));
   const pad = Math.max(x1 - x0, y1 - y0) * 0.08 + minPad;
   x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
   let w = x1 - x0, h = y1 - y0;
   if (w / h < ar) { const nw = h * ar; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / ar; y0 -= (nh - h) / 2; h = nh; }
-  return { x: x0, y: y0, w, h };
+  const u = w / safe.w;                       // tree units per CSS pixel
+  return { x: x0 - safe.l * u, y: y0 - safe.t * u, w: (box.width || safe.w) * u, h: (box.height || safe.h) * u };
 }
 function homeView() {
   const plan = planSets().ids;
