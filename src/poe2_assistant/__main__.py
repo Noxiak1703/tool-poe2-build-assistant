@@ -33,7 +33,7 @@ def pick_character(folder: str, name: str | None) -> str:
 def build_xml(path: str) -> str:
     xmls = glob.glob(os.path.join(path, "*.xml"))
     if len(xmls) != 1:
-        sys.exit(f"{path} must contain exactly one build XML (found: {len(xmls)}).")
+        raise ValueError(f"{path} must contain exactly one build XML (found: {len(xmls)}).")
     return xmls[0]
 
 
@@ -66,14 +66,25 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Local PoE2 build assistant")
     ap.add_argument("--character")
     ap.add_argument("--ask", help="Ask a single question and exit (text or @file)")
+    ap.add_argument("--serve", action="store_true", help="Start the browser UI")
+    ap.add_argument("--host", default="127.0.0.1", help="Address for --serve (default 127.0.0.1, this PC only)")
+    ap.add_argument("--port", type=int, default=8766, help="Port for --serve (default 8766)")
     a = ap.parse_args()
 
     try:
         cfg = config.load()
     except config.ConfigError as e:
         sys.exit(str(e))
+    if a.serve:
+        from .server import serve
+        serve(cfg, a.host, a.port)
+        return 0
     path = pick_character(cfg.characters_dir, a.character)
-    assistant = Assistant(cfg.ollama_url, cfg.model, Toolbox(cfg.pob_path, build_xml(path), path), read_notes(path),
+    try:
+        xml = build_xml(path)
+    except ValueError as e:
+        sys.exit(str(e))
+    assistant = Assistant(cfg.ollama_url, cfg.model, Toolbox(cfg.pob_path, xml, path), read_notes(path),
                           language=cfg.language, log=lambda s: print(s, file=sys.stderr))
     print(f"Character: {os.path.basename(path)} · Model: {cfg.model}", file=sys.stderr)
 

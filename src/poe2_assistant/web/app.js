@@ -1,0 +1,635 @@
+"use strict";
+/* PoE2 Build Assistant – browser UI. All numbers come from the server (Path of Building). */
+
+const $ = (id) => document.getElementById(id);
+const NF = (d = 0) => new Intl.NumberFormat(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (v, d = 0) => (v == null || isNaN(v) ? "–" : NF(d).format(v));
+const pct = (v, d = 1) => (v == null ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), d)}\u202f%`);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sign = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "muted");
+
+async function call(path, body) {
+  const opt = body === undefined ? { cache: "no-store" } :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  let r, j;
+  try { r = await fetch(path, opt); j = await r.json(); }
+  catch { throw new Error("The assistant server is not reachable. Start it with: poe2-assistant --serve"); }
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+/* ---------- State ---------- */
+const S = {
+  chars: [], char: null, view: null, info: {},
+  ov: null, tree: null, ps: null, focus: localStorage.getItem("focus") || "damage", pts: 4,
+  sug: null, sel: null, nodeEval: {}, gems: null, gemsBusy: false, cmp: null, cmpBusy: false,
+  plan: null, chatBusy: false, busy: new Set(),
+};
+const VIEWS = ["overview", "tree", "items", "gems", "plan", "chat"];
+const api = (what) => `/api/c/${encodeURIComponent(S.char)}/${what}`;
+
+function setBusy(key, on) { on ? S.busy.add(key) : S.busy.delete(key); renderStatus(); }
+
+/* ---------- Status bar ---------- */
+function renderStatus() {
+  const busy = [...S.busy];
+  const state = busy.length ? `<span class="dot busy"></span>${esc(busy[busy.length - 1])}…` :
+    S.error ? `<span class="dot danger"></span><span class="err">${esc(S.error)}</span>` : `<span class="dot ok"></span>Ready`;
+  let html = `<div class="grp state">${state}</div>`;
+  const o = S.ov;
+  if (o && !o.error) {
+    const s = o.stats || {};
+    const res = ["Fire", "Cold", "Lightning"].map((k) => {
+      const miss = s[`Missing${k}Resist`] || 0;
+      return `<span class="dot ${miss > 0 ? "warn" : "ok"}" title="${k}"></span><span class="v">${fmt(s[k + "Resist"])}</span>`;
+    }).join(" ");
+    html = `<div class="grp"><span class="k">${esc(o.main_damage_skill || "DPS")}</span><span class="v big">${fmt(o.main_damage_skill_dps)}</span></div>` +
+      `<div class="grp"><span class="k">Life</span><span class="v">${fmt(s.Life)}</span></div>` +
+      `<div class="grp opt"><span class="k">EHP</span><span class="v">${fmt(s.TotalEHP)}</span></div>` +
+      `<div class="grp opt"><span class="k">Res</span>${res}</div>` +
+      `<div class="grp push state">${state}</div>`;
+  }
+  $("status").innerHTML = html;
+}
+
+/* ---------- Views ---------- */
+function show(v) {
+  if (!VIEWS.includes(v)) v = "overview";
+  if (v === "chat" && matchMedia("(min-width: 1180px)").matches) v = S.view && S.view !== "chat" ? S.view : "overview";
+  S.view = v; localStorage.setItem("view", v);
+  document.body.dataset.v = v;
+  document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  if (v === "tree") { loadTree(); queueDraw(); }
+  if (v === "plan") loadPlan();
+  if (v === "chat") scrollChat();
+  renderView();
+}
+function renderView() {
+  if (!S.char) return;
+  ({ overview: renderOverview, tree: renderInspector, items: renderItems, gems: renderGems, plan: renderPlan }[S.view] || (() => {}))();
+}
+document.querySelectorAll(".nav button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
+matchMedia("(min-width: 1180px)").addEventListener("change", () => { if (S.view === "chat") show("overview"); });
+
+/* ---------- Overview ---------- */
+function bar(name, v, max, tone, cap, txt) {
+  return `<div class="bar"><span>${esc(name)}</span><span class="track"><span class="fill ${tone}" style="width:${Math.max(0, Math.min(100, (v / max) * 100))}%"></span>` +
+    (cap ? `<span class="cap" style="left:${(cap / max) * 100}%"></span>` : "") + `</span><span class="v">${txt}</span></div>`;
+}
+function renderOverview() {
+  const el = $("view-overview"), o = S.ov;
+  if (!o) { el.innerHTML = `<div class="msg">Loading the build…</div>`; return; }
+  if (o.error) { el.innerHTML = `<div class="msg err">${esc(o.error)}</div>`; return; }
+  const s = o.stats || {}, w = o.weak_spots || {};
+  const skills = Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps);
+  const resRow = (k) => {
+    const v = s[k + "Resist"], miss = s[`Missing${k}Resist`] || 0, max = v + miss;
+    return bar(k, Math.max(0, v), 90, k === "Chaos" ? (v > 0 ? "ok" : "") : miss > 0 ? (miss > 5 ? "danger" : "warn") : "ok", max, `${fmt(v)}<small>/ ${fmt(max)}</small>`);
+  };
+  const attr = ["Str", "Dex", "Int"].map((a) => {
+    const short = (s["Req" + a] || 0) > (s[a] || 0);
+    return `<div class="kv"><div class="k">${a}</div><div class="v ${short ? "neg" : ""}">${fmt(s[a])}<small>needs ${fmt(s["Req" + a])}</small></div></div>`;
+  }).join("");
+  const facts = [];
+  (w.elemental_resistances_below_max || []).forEach((t) => facts.push(["warn", `Resistance below max: ${t}`]));
+  Object.entries(w.missing_attributes || {}).forEach(([a, n]) => facts.push(["danger", `${a} is ${fmt(n)} short: some items or gems are inactive`]));
+  (w.empty_slots || []).forEach((t) => facts.push(["danger", `Empty slot: ${t}`]));
+  (w.weapons_and_armour_with_lowest_base_level || []).slice(0, 3).forEach((t) => facts.push(["", `Old base: ${t}`]));
+  facts.push(["", `Chaos resistance ${w.chaos_resistance || "–"}`]);
+  const eq = (o.equipment || []).filter((e) => !/^(Flask|Charm)/.test(e.slot));
+  el.innerHTML = `<div class="page-head"><h1>Overview</h1><span class="sub">${esc(o.class)}${o.ascendancy ? " · " + esc(o.ascendancy) : ""} · level ${o.level}</span></div>` +
+    `<div class="grid">` +
+    `<section class="panel hero"><div class="skill">${esc(o.main_damage_skill || "No damage skill")}</div>` +
+      `<div class="value">${fmt(o.main_damage_skill_dps)}<small>DPS</small></div>` +
+      `<div class="rows">${skills.filter(([n]) => n !== o.main_damage_skill).map(([n, d]) =>
+        `<div class="row"><span class="n">${esc(n)}</span><span class="v">${fmt(d.dps)}</span></div>`).join("")}</div>` +
+      (o.skill_selected_in_pob_deals_no_damage ? `<div class="note">The skill selected in PoB (${esc(o.skill_selected_in_pob_deals_no_damage)}) deals no damage, so the strongest damage skill is shown.</div>` : "") +
+    `</section>` +
+    `<section class="panel"><h2>Defence</h2><div class="kvs">` +
+      [["Life", s.Life], ["Energy shield", s.EnergyShield], ["Mana", s.Mana], ["EHP", s.TotalEHP], ["Evasion", s.Evasion], ["Armour", s.Armour],
+       ["Spirit free", s.SpiritUnreserved], ["Move speed", s.MovementSpeed, "%"]]
+        .map(([k, v, u]) => `<div class="kv"><div class="k">${k}</div><div class="v">${u ? pct(v) : fmt(v)}</div></div>`).join("") +
+    `</div></section>` +
+    `<section class="panel"><h2>Resistances</h2>${["Fire", "Cold", "Lightning", "Chaos"].map(resRow).join("")}` +
+      `<h2 style="margin-top:14px">Attributes</h2><div class="kvs">${attr}</div></section>` +
+    `<section class="panel"><h2>Worth a look</h2><div class="facts">${facts.map(([t, x]) =>
+      `<div class="fact"><span class="dot ${t}"></span><span>${esc(x)}</span></div>`).join("")}</div></section>` +
+    `<section class="panel"><h2>Equipment</h2><table class="t"><tr><th>Slot</th><th>Item</th><th class="v">Base lvl</th></tr>` +
+      eq.map((e) => `<tr><td class="muted">${esc(e.slot)}</td><td>${esc(e.item.name)}</td><td class="v">${fmt(e.item.baseLevel)}</td></tr>`).join("") +
+    `</table></section></div>`;
+}
+
+/* ---------- Items ---------- */
+const SLOTS = ["auto", "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
+function renderItems() {
+  const el = $("view-items");
+  if (!el.dataset.ready) {
+    el.innerHTML = `<div class="page-head"><h1>Compare an item</h1><span class="sub">Hover the item in game, press Ctrl+C, paste it here.</span></div>` +
+      `<div class="grid"><section class="panel span2"><div class="form">` +
+      `<textarea id="itemText" placeholder="Item Class: Daggers&#10;Rarity: Rare&#10;…"></textarea>` +
+      `<div class="line"><label>Slot <select id="itemSlot">${SLOTS.map((s) => `<option value="${s}">${s === "auto" ? "Automatic" : s}</option>`).join("")}</select></label>` +
+      `<button class="btn primary" id="itemGo" style="align-self:end">Compare</button></div></div></section></div><div id="itemResult"></div>`;
+    el.dataset.ready = "1";
+    $("itemGo").onclick = compareItem;
+  }
+  const r = $("itemResult");
+  if (S.cmpBusy) { r.innerHTML = `<div class="busy-line"><span class="dot busy"></span>Calculating in Path of Building…</div>`; return; }
+  if (!S.cmp) { r.innerHTML = ""; return; }
+  if (S.cmp.error) { r.innerHTML = `<div class="panel err" style="margin-top:14px">${esc(S.cmp.error)}</div>`; return; }
+  const c = S.cmp;
+  r.innerHTML = `<div class="page-head" style="margin-top:22px"><h1>${esc(c.item?.name)}</h1><span class="sub">compared on ${esc(c.main_skill)}</span></div>` +
+    (c.lines_not_calculated?.length ? `<div class="warnbox">PoB does not understand these lines, they are missing from the numbers: ${c.lines_not_calculated.map(esc).join("; ")}</div>` : "") +
+    `<div class="grid">` + c.options.map((o, i) => o.error ? `<section class="panel err">${esc(o.slot)}: ${esc(o.error)}</section>` :
+      `<section class="panel"><h2>${i === 0 && c.options.length > 1 ? "Best: " : ""}${esc(o.slot)}<span class="sub">replaces ${esc(o.replaces?.name || o.replaces)}</span></h2>` +
+      `<div class="hero"><div class="value ${sign(o.main_skill_damage_percent)}" style="font-size:40px">${pct(o.main_skill_damage_percent)}<small>${esc(c.main_skill)} DPS</small></div></div>` +
+      `<div class="facts">` +
+        `<div class="fact"><span class="dot ${o.all_attribute_requirements_met ? "ok" : "danger"}"></span>${o.all_attribute_requirements_met ? "Attribute requirements met" :
+          "Missing attributes: " + Object.entries(o.missing_attributes).map(([a, n]) => `${a} ${fmt(n)}`).join(", ")}</div>` +
+        `<div class="fact"><span class="dot ${o.resistances_below_max_after.length ? "warn" : "ok"}"></span>${o.resistances_below_max_after.length ?
+          "Below max afterwards: " + o.resistances_below_max_after.map(esc).join(", ") : "All resistances at max"}</div></div>` +
+      `<table class="t" style="margin-top:10px"><tr><th>Resistance</th><th class="v">Before</th><th class="v">After</th></tr>` +
+        Object.entries(o.resistances).map(([k, v]) => `<tr><td>${k}</td><td class="v">${fmt(v.before)}</td><td class="v ${v.after !== v.before ? sign(v.after - v.before) : ""}">${fmt(v.after)}</td></tr>`).join("") + `</table>` +
+      (Object.keys(o.other_stats_changed).length ? `<table class="t" style="margin-top:10px"><tr><th>Other changes</th><th class="v">Change</th></tr>` +
+        Object.entries(o.other_stats_changed).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="v ${sign(v.diff)}">${v.diff > 0 ? "+" : ""}${fmt(v.diff, Math.abs(v.diff) < 10 ? 1 : 0)}</td></tr>`).join("") + `</table>` : "") +
+      `<details class="note"><summary>Damage of all skills</summary><table class="t">` +
+        Object.entries(o.damage).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="v">${fmt(v.before)} → ${fmt(v.after)}</td><td class="v ${sign(v.percent)}">${pct(v.percent)}</td></tr>`).join("") +
+      `</table></details></section>`).join("") + `</div>`;
+}
+async function compareItem() {
+  const text = $("itemText").value.trim();
+  if (!text) { $("itemText").focus(); return; }
+  S.cmpBusy = true; S.cmp = null; renderItems(); setBusy("Comparing the item", true);
+  try { S.cmp = await call(api("compare"), { text, slot: $("itemSlot").value }); }
+  catch (e) { S.cmp = { error: e.message }; }
+  S.cmpBusy = false; setBusy("Comparing the item", false); renderItems();
+}
+
+/* ---------- Gems ---------- */
+function renderGems() {
+  const el = $("view-gems"), o = S.ov;
+  const names = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
+  const cur = $("gemSkill")?.value || o?.main_damage_skill || names[0] || "";
+  let html = `<div class="page-head"><h1>Support gems</h1><span class="sub">Rated by the skill's damage in Path of Building.</span></div>` +
+    `<div class="panel" style="margin-bottom:14px"><div class="form"><div class="line">` +
+    `<label>Skill <select id="gemSkill">${names.map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` +
+    `<button class="btn primary" id="gemGo" style="align-self:end" ${S.gemsBusy ? "disabled" : ""}>Calculate</button>` +
+    `<span class="sub" style="align-self:end;padding-bottom:8px">Takes about half a minute.</span></div></div></div>`;
+  const g = S.gems;
+  if (S.gemsBusy) html += `<div class="busy-line"><span class="dot busy"></span>Trying every compatible support in Path of Building…</div>`;
+  else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>`;
+  else if (g) {
+    const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
+    html += `<div class="grid">` +
+      `<section class="panel"><h2>Current supports<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
+        (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">of the damage is lost without it</span></div>`).join("") + `</div></section>` +
+      `<section class="panel"><h2>Best swaps</h2><div class="rows">` +
+        (swaps.length ? swaps.map((x) => `<div class="row"><span class="n">${esc(x.add)} <span class="muted">for ${esc(x.remove)}</span></span><span class="v pos">${pct(x.dpsPercent)}</span><span class="d">tier ${x.tier}</span></div>`).join("")
+          : `<div class="empty">No swap gains damage.</div>`) + `</div></section>` +
+      `<section class="panel"><h2>Add if you have a free socket</h2><div class="rows">` +
+        (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v pos">${pct(x.dpsPercentIfAdded)}</span>` +
+          `<span class="d">tier ${x.tier}${x.replacesSameFamily ? ` · same family as ${esc(x.replacesSameFamily)}` : ""}${x.usedInOtherSkills ? ` · used in ${x.usedInOtherSkills.map(esc).join(", ")}` : ""}</span></div>`).join("") + `</div></section>` +
+      ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>Check in game first</h2>` +
+        `<div class="warnbox">These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.</div><div class="rows">` +
+        g.unverifiedAvailability.map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v muted">${pct(x.dpsPercentIfAdded)}</span></div>`).join("") + `</div></section>` : "") +
+      `</div>`;
+  } else html += `<div class="empty">Pick a skill and press Calculate.</div>`;
+  el.innerHTML = html;
+  $("gemGo").onclick = loadGems;
+}
+async function loadGems() {
+  const skill = $("gemSkill").value;
+  S.gemsBusy = true; renderGems(); setBusy("Rating support gems", true);
+  try { S.gems = await call(api("gems") + "?skill=" + encodeURIComponent(skill)); }
+  catch (e) { S.gems = { error: e.message }; }
+  S.gemsBusy = false; setBusy("Rating support gems", false);
+  if (S.view === "gems") renderGems();
+}
+
+/* ---------- Plan ---------- */
+async function loadPlan() {
+  try { S.plan = await call(api("plan")); } catch (e) { S.plan = { error: e.message }; }
+  if (S.view === "plan") renderPlan();
+}
+async function planOp(op, args) {
+  try { const r = await call(api("plan"), { op, ...args }); S.plan = r.plan; }
+  catch (e) { alert(e.message); }
+  renderPlan();
+}
+function planEntry(e, i, done) {
+  const p = e.progress;
+  const prog = p && !p.error ? `<div class="progress"><span class="track"><span class="fill ${p.reached ? "ok" : ""}" style="width:${Math.max(0, Math.min(100, (p.current / p.target) * 100))}%"></span></span>` +
+    `<span>${esc(e.stat)} ${fmt(p.current)} of ${fmt(p.target)}${p.reached ? " · reached" : ""}</span></div>` : "";
+  const meta = [e.gain && `Gain: <b>${esc(e.gain)}</b>`, e.reason && esc(e.reason)].filter(Boolean).join(" · ");
+  return `<div class="plan-entry"><span class="no">${done ? "" : i + 1}</span>` +
+    `<div class="tt">${esc(e.title)}${e.slot ? `<span class="sub">${esc(e.slot)}</span>` : ""}</div>` +
+    `<div class="acts">${done ? `<button class="btn small" data-op="open" data-id="${e.id}">Reopen</button>` :
+      `<button class="btn small" data-op="up" data-id="${e.id}" title="Move up" ${i === 0 ? "disabled" : ""}>↑</button>` +
+      `<button class="btn small" data-op="down" data-id="${e.id}" title="Move down">↓</button>` +
+      `<button class="btn small" data-op="done" data-id="${e.id}">Done</button>`}` +
+      `<button class="btn small ghost danger-text" data-op="remove" data-id="${e.id}" title="Delete">Delete</button></div>` +
+    (meta ? `<div class="meta">${meta}</div>` : "") + prog +
+    ((e.search_hints || []).length ? `<details><summary>Search hints (${e.search_hints.length})</summary><ul>${e.search_hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></details>` : "") +
+    `</div>`;
+}
+function renderPlan() {
+  const el = $("view-plan"), p = S.plan;
+  if (!p) { el.innerHTML = `<div class="msg">Loading the plan…</div>`; return; }
+  if (p.error) { el.innerHTML = `<div class="msg err">${esc(p.error)}</div>`; return; }
+  el.innerHTML = `<div class="page-head"><h1>Upgrade plan</h1><span class="sub">${p.open.length} open · targets are checked against the current build</span></div>` +
+    `<section class="panel">${p.open.length ? p.open.map((e, i) => planEntry(e, i, false)).join("") :
+      `<div class="empty">No plan yet. Ask the assistant to compare items or passives, then tell it what to add, or add an entry below.</div>`}</section>` +
+    `<details class="panel" style="margin-top:14px"><summary style="cursor:pointer">Add an entry</summary><div class="form" style="margin-top:12px">` +
+      `<div class="line"><label style="flex:2 1 220px">Title <input type="text" id="pTitle"></label>` +
+      `<label style="flex:1 1 140px">Slot <select id="pSlot"><option value="">–</option>${SLOTS.slice(1).map((s) => `<option>${s}</option>`).join("")}</select></label></div>` +
+      `<div class="line"><label style="flex:1 1 220px">Gain <input type="text" id="pGain" placeholder="e.g. +14 % DPS (from a comparison)"></label>` +
+      `<label style="flex:1 1 220px">Why <input type="text" id="pReason"></label></div>` +
+      `<div class="line"><button class="btn primary" id="pAdd">Add to plan</button></div></div></details>` +
+    (p.done.length ? `<details class="panel done-list" style="margin-top:14px"><summary style="cursor:pointer">Done (${p.done.length})</summary>${p.done.map((e) => planEntry(e, 0, true)).join("")}</details>` : "");
+  $("pAdd").onclick = () => {
+    const title = $("pTitle").value.trim();
+    if (!title) { $("pTitle").focus(); return; }
+    planOp("add_plan_entry", { title, slot: $("pSlot").value, gain: $("pGain").value.trim(), reason: $("pReason").value.trim() });
+  };
+  el.querySelectorAll("[data-op]").forEach((b) => (b.onclick = () => {
+    const id = +b.dataset.id, idx = p.open.findIndex((e) => e.id === id);
+    const op = b.dataset.op;
+    if (op === "done") planOp("update_plan_entry", { id, status: "done" });
+    if (op === "open") planOp("update_plan_entry", { id, status: "open" });
+    if (op === "up") planOp("update_plan_entry", { id, position: idx });
+    if (op === "down") planOp("update_plan_entry", { id, position: idx + 2 });
+    if (op === "remove") {
+      const e = [...p.open, ...p.done].find((x) => x.id === id);
+      if (confirm(`Delete “${e?.title}” from the plan? This cannot be undone.`)) planOp("remove_plan_entry", { id });
+    }
+  }));
+}
+
+/* ---------- Chat ---------- */
+function scrollChat() { const l = $("chatLog"); requestAnimationFrame(() => (l.scrollTop = l.scrollHeight)); }
+function chatMsg(role, text, steps) {
+  const l = $("chatLog");
+  l.querySelector(".hint")?.remove();
+  const d = document.createElement("div");
+  d.className = `m ${role}`; d.textContent = text; l.appendChild(d);
+  if (steps?.length) { const s = document.createElement("div"); s.className = "steps"; s.textContent = steps.join("  "); l.appendChild(s); }
+  scrollChat();
+  return d;
+}
+function chatHint() {
+  $("chatLog").innerHTML = `<div class="hint">Ask about your build, paste an item from the game, or start with:<br>` +
+    ["Where should I put my next 3 passive points?", "Which support gems should I change?", "What are my weak spots?", "Show my upgrade plan."]
+      .map((q) => `<button class="btn small">${esc(q)}</button>`).join("") + `</div>`;
+  $("chatLog").querySelectorAll(".hint button").forEach((b) => (b.onclick = () => { $("chatText").value = b.textContent; sendChat(); }));
+}
+async function loadChat() {
+  try {
+    const r = await call(api("chat"));
+    $("chatLog").innerHTML = "";
+    if (!r.messages.length) chatHint();
+    r.messages.forEach((m) => chatMsg(m.role, m.content));
+  } catch { chatHint(); }
+}
+async function sendChat() {
+  const t = $("chatText"), text = t.value.trim();
+  if (!text || S.chatBusy) return;
+  S.chatBusy = true; $("chatSend").disabled = true; t.value = "";
+  chatMsg("user", text);
+  const wait = chatMsg("assistant", "Thinking…"); wait.classList.add("muted");
+  setBusy("The assistant is answering", true);
+  try {
+    const r = await call(api("chat"), { message: text });
+    wait.remove(); chatMsg("assistant", r.answer, [...(r.steps || []), `${fmt(r.seconds, 0)} s`]);
+    if (r.steps?.some((s) => /plan_entry/.test(s))) loadPlan();
+  } catch (e) { wait.textContent = e.message; wait.classList.remove("muted"); wait.classList.add("err"); }
+  S.chatBusy = false; $("chatSend").disabled = false; setBusy("The assistant is answering", false);
+}
+$("chatForm").onsubmit = (e) => { e.preventDefault(); sendChat(); };
+$("chatText").addEventListener("keydown", (e) => {
+  // Enter sends; Shift+Enter is a new line. Pasted item texts keep their line breaks.
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
+});
+$("chatReset").onclick = async () => { try { await call(api("chat/reset"), {}); } catch {} chatHint(); };
+
+/* ---------- Tree: drawn like PoB's window, with PoB's own graphics ---------- */
+const cv = $("treeCv"), cx = cv.getContext("2d");
+let byId = new Map(), sheets = {}, tview = null, drawQueued = false;
+
+async function loadTree() {
+  if (!S.char || S.tree) return;
+  setBusy("Loading the passive tree", true);
+  try {
+    S.tree = await call(api("tree"));
+    byId = new Map(S.tree.nodes.map((n) => [n.id, n]));
+    sheets = {}; tview = null;
+    for (const f of new Set(Object.values(S.tree.sprites).map((s) => s[0]))) {
+      const img = new Image(); img.onload = queueDraw; img.src = `/treeimg/${S.tree.version}/${f}`; sheets[f] = img;
+    }
+  } catch (e) { S.tree = { error: e.message }; }
+  setBusy("Loading the passive tree", false);
+  loadPassives();
+  queueDraw(); renderInspector();
+}
+async function loadPassives() {
+  if (!S.char || S.focus === "none") { renderInspector(); queueDraw(); return; }
+  const key = `${S.char}|${S.pts}`;
+  if (S.ps?.key === key) { renderInspector(); queueDraw(); return; }
+  S.ps = { key, busy: true }; renderInspector();
+  setBusy("Rating reachable passives", true);
+  try { S.ps = { key, ...(await call(api("passives") + "?max_points=" + S.pts)) }; }
+  catch (e) { S.ps = { key, error: e.message }; }
+  setBusy("Rating reachable passives", false);
+  renderInspector(); queueDraw();
+}
+function sugList() {
+  if (!S.ps || S.ps.busy || S.ps.error || S.focus === "none") return [];
+  return (S.focus === "defence" ? S.ps.bestForDefence : S.ps.bestForDamage) || [];
+}
+function planSets() {
+  const ids = new Set(), targets = new Map();
+  sugList().forEach((s, i) => {
+    if (S.sug != null && S.sug !== i) return;      // one suggestion picked: show only its path
+    (s.ids || []).forEach((id) => ids.add(id)); targets.set(s.id, i + 1);
+  });
+  return { ids, targets };
+}
+function sprite(name, x, y, hw, hh = hw) {
+  const s = name && S.tree.sprites[name]; if (!s) return false;
+  const img = sheets[s[0]]; if (!img || !img.complete || !img.naturalWidth) return false;
+  cx.drawImage(img, s[1], s[2], s[3], s[4], x - hw, y - hh, hw * 2, hh * 2);
+  return true;
+}
+function sizeCanvas() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  return r;
+}
+function fitView(nodes, minPad = 300) {
+  const box = sizeCanvas(), ar = (box.width || 16) / (box.height || 9);
+  let x0 = Math.min(...nodes.map((n) => n.x)), x1 = Math.max(...nodes.map((n) => n.x));
+  let y0 = Math.min(...nodes.map((n) => n.y)), y1 = Math.max(...nodes.map((n) => n.y));
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.08 + minPad;
+  x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+  let w = x1 - x0, h = y1 - y0;
+  if (w / h < ar) { const nw = h * ar; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / ar; y0 -= (nh - h) / 2; h = nh; }
+  return { x: x0, y: y0, w, h };
+}
+function homeView() {
+  const plan = planSets().ids;
+  const mine = S.tree.nodes.filter((n) => !n.asc && (n.a || plan.has(n.id)));
+  return fitView(mine.length ? mine : S.tree.nodes.filter((n) => !n.asc));
+}
+function queueDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawTree(); }); } }
+function drawTree() {
+  if (S.view !== "tree" || !S.tree || S.tree.error) return;
+  const box = sizeCanvas(); if (!box.width) return;
+  if (!tview) tview = homeView();
+  tview.h = tview.w * box.height / box.width;
+  const dpr = cv.width / box.width, s = cv.width / tview.w;
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.fillStyle = "#07070a"; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.setTransform(s, 0, 0, s, -tview.x * s, -tview.y * s);
+  const px = (1 / s) * dpr;                    // tree units per CSS pixel
+  const { ids: plan, targets } = planSets();
+  const m = 600, inV = (x, y) => x > tview.x - m && x < tview.x + tview.w + m && y > tview.y - m && y < tview.y + tview.h + m;
+  const T = S.tree;
+
+  cx.globalAlpha = 0.9;
+  for (const b of T.bgs) sprite(b.img, b.x, b.y, b.w, b.h);
+  cx.globalAlpha = 1;
+
+  const path = (a, b, e) => {
+    cx.moveTo(a.x, a.y);
+    if (e.r) {
+      const a1 = Math.atan2(a.y - e.cy, a.x - e.cx), a2 = Math.atan2(b.y - e.cy, b.x - e.cx);
+      let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      cx.arc(e.cx, e.cy, e.r, a1, a1 + d, d < 0);
+    } else cx.lineTo(b.x, b.y);
+  };
+  const groups = { n: [], p: [], a: [] };
+  for (const e of T.edges) {
+    const a = byId.get(e.a), b = byId.get(e.b);
+    if (!a || !b || (!inV(a.x, a.y) && !inV(b.x, b.y))) continue;
+    groups[a.a && b.a ? "a" : (a.a || plan.has(a.id)) && (b.a || plan.has(b.id)) && (plan.has(a.id) || plan.has(b.id)) ? "p" : "n"].push([a, b, e]);
+  }
+  const stroke = (list, style, width, dash) => {
+    if (!list.length) return;
+    cx.beginPath(); for (const [a, b, e] of list) path(a, b, e);
+    cx.strokeStyle = style; cx.lineWidth = width; cx.setLineDash(dash || []); cx.stroke();
+  };
+  stroke(groups.n, "rgba(118, 104, 82, .55)", Math.max(7, 1.2 * px));
+  stroke(groups.a, "rgba(232, 196, 106, .35)", Math.max(22, 4.5 * px));
+  stroke(groups.a, "#e8c46a", Math.max(9, 2 * px));
+  stroke(groups.p, "#49c26b", Math.max(9, 2 * px), [Math.max(24, 6 * px), Math.max(18, 4 * px)]);
+  cx.setLineDash([]);
+
+  const tiny = (2 * 37 * s) / dpr < 5;          // far out: dots instead of graphics
+  for (const n of T.nodes) {
+    if (!inV(n.x, n.y)) continue;
+    const st = n.a ? "a" : plan.has(n.id) ? "p" : "u";
+    if (tiny) {
+      cx.fillStyle = st === "a" ? "#e8c46a" : st === "p" ? "#49c26b" : "#5b5244";
+      cx.beginPath(); cx.arc(n.x, n.y, (n.t === "n" ? 1.6 : 2.6) * px, 0, 7); cx.fill();
+    } else {
+      if (n.ic && n.tw) { cx.globalAlpha = st === "a" ? 1 : 0.45; sprite(n.ic, n.x, n.y, n.tw); cx.globalAlpha = 1; }
+      const fr = st === "a" ? n.fa : st === "p" ? n.fp : n.fu;
+      if (!sprite(fr, n.x, n.y, n.ow || n.tw || 30) && n.t !== "c") {
+        cx.strokeStyle = st === "a" ? "#e8c46a" : "#6b604c"; cx.lineWidth = 4;
+        cx.beginPath(); cx.arc(n.x, n.y, (n.ow || 30) * 0.8, 0, 7); cx.stroke();
+      }
+    }
+    if (st === "p" || S.sel === n.id) {
+      cx.strokeStyle = S.sel === n.id ? "#ffb547" : "#49c26b"; cx.lineWidth = Math.max(8, (S.sel === n.id ? 3 : 2) * px);
+      cx.beginPath(); cx.arc(n.x, n.y, (n.ow || n.tw || 30) * 1.05 + (tiny ? 6 * px : 0), 0, 7); cx.stroke();
+    }
+  }
+
+  const showAll = tview.w < 4500;
+  cx.textAlign = "center"; cx.lineJoin = "round";
+  cx.font = `600 ${12 * px}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+  for (const n of T.nodes) {
+    if (!inV(n.x, n.y) || tview.w > 30000) continue;
+    const notable = n.t === "s" || n.t === "k", isT = targets.has(n.id);
+    if (!((notable && (n.a || n.asc)) || isT || (notable && showAll) || S.sel === n.id)) continue;
+    const y = n.y - (n.ow || n.tw || 30) - 4 * px;
+    cx.lineWidth = 3.5 * px; cx.strokeStyle = "rgba(7, 7, 10, .9)"; cx.strokeText(n.n || "", n.x, y);
+    cx.fillStyle = S.sel === n.id ? "#ffb547" : n.a ? "#f3e3b5" : isT ? "#49c26b" : "#a09a8c"; cx.fillText(n.n || "", n.x, y);
+  }
+  for (const [id, no] of targets) {
+    const n = byId.get(id); if (!n || !inV(n.x, n.y)) continue;
+    const r = 9 * px, ox = n.x + (n.ow || 40) * 0.8, oy = n.y + (n.ow || 40) * 0.8;
+    cx.fillStyle = "#49c26b"; cx.beginPath(); cx.arc(ox, oy, r, 0, 7); cx.fill();
+    cx.fillStyle = "#07070a"; cx.font = `800 ${r * 1.3}px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif`;
+    cx.fillText(no, ox, oy + r * 0.45);
+  }
+}
+function zoomAt(f, sx, sy) {           // f < 1 zooms in; (sx, sy) is the screen point that stays put
+  const box = cv.getBoundingClientRect();
+  const w = Math.min(60000, Math.max(800, tview.w * f)); f = w / tview.w;
+  const ux = tview.x + ((sx - box.left) / box.width) * tview.w, uy = tview.y + ((sy - box.top) / box.height) * tview.h;
+  tview = { x: ux - (ux - tview.x) * f, y: uy - (uy - tview.y) * f, w: tview.w * f, h: tview.h * f };
+  queueDraw();
+}
+(() => {
+  const pts = new Map();
+  let moved = 0, start = null, last = null;
+  const center = () => { const a = [...pts.values()]; return { x: (a[0].x + (a[1] || a[0]).x) / 2, y: (a[0].y + (a[1] || a[0]).y) / 2 }; };
+  const dist = () => { const a = [...pts.values()]; return a.length < 2 ? 0 : Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); };
+  cv.addEventListener("pointerdown", (e) => {
+    if (!tview) return;
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) { moved = 0; start = { x: e.clientX, y: e.clientY }; }
+    last = { c: center(), d: dist() };
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId) || !tview) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const c = center(), d = dist(), u = tview.w / cv.getBoundingClientRect().width;
+    if (start) moved = Math.max(moved, Math.hypot(e.clientX - start.x, e.clientY - start.y));
+    tview = { ...tview, x: tview.x - (c.x - last.c.x) * u, y: tview.y - (c.y - last.c.y) * u };
+    if (d && last.d) zoomAt(last.d / d, c.x, c.y); else queueDraw();
+    last = { c, d };
+  });
+  const end = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size === 0) {
+      if (moved < 10 && start && S.tree?.nodes) {   // tap: nearest node within 28 px
+        const box = cv.getBoundingClientRect(), u = tview.w / box.width;
+        const ux = tview.x + (e.clientX - box.left) * u, uy = tview.y + (e.clientY - box.top) * u;
+        let best = Math.max(28 * u, 60), id = null;
+        for (const n of S.tree.nodes) { const dd = Math.hypot(n.x - ux, n.y - uy); if (dd < best) { best = dd; id = n.id; } }
+        S.sel = id; renderInspector(); queueDraw();
+      }
+      start = null;
+    } else last = { c: center(), d: dist() };
+  };
+  cv.addEventListener("pointerup", end);
+  cv.addEventListener("pointercancel", end);
+  cv.addEventListener("wheel", (e) => { if (!tview) return; e.preventDefault(); zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
+  cv.addEventListener("dblclick", () => { if (S.tree?.nodes) { tview = homeView(); queueDraw(); } });
+})();
+$("tFit").onclick = () => { if (S.tree?.nodes) { tview = homeView(); queueDraw(); } };
+$("tAsc").onclick = () => { const a = S.tree?.nodes?.filter((n) => n.asc); if (a?.length) { tview = fitView(a); queueDraw(); } };
+const zoomBtn = (f) => { if (!tview) return; const b = cv.getBoundingClientRect(); zoomAt(f, b.left + b.width / 2, b.top + b.height / 2); };
+$("tIn").onclick = () => zoomBtn(1 / 1.6);
+$("tOut").onclick = () => zoomBtn(1.6);
+document.querySelectorAll("[data-focus]").forEach((b) => {
+  b.classList.toggle("on", b.dataset.focus === S.focus);
+  b.onclick = () => {
+    S.focus = b.dataset.focus; S.sug = null; localStorage.setItem("focus", S.focus);
+    document.querySelectorAll("[data-focus]").forEach((x) => x.classList.toggle("on", x === b));
+    loadPassives();
+  };
+});
+$("ptsSel").onchange = (e) => { S.pts = +e.target.value; S.sug = null; loadPassives(); };
+new ResizeObserver(() => queueDraw()).observe(cv);
+
+function renderInspector() {
+  const el = $("treeSide");
+  const T = S.tree;
+  if (!T) { el.innerHTML = `<div class="msg">Loading the tree…</div>`; return; }
+  if (T.error) { el.innerHTML = `<div class="msg err">${esc(T.error)}</div>`; return; }
+  const ascPts = T.ascPoints ?? 0;
+  let html = `<h2>Passive tree<span class="sub num">${fmt(T.points)} points</span></h2>` +
+    `<div class="sub">${esc(T.cls)}${T.asc ? ` · ${esc(T.asc)}: ${ascPts} ascendancy points` : ""}</div>`;
+  if (S.focus !== "none") {
+    const list = sugList();
+    html += `<h3>Best for ${S.focus === "defence" ? "EHP" : "damage"} per point</h3>`;
+    if (S.ps?.busy) html += `<div class="busy-line"><span class="dot busy"></span>Rating reachable nodes…</div>`;
+    else if (S.ps?.error) html += `<div class="err">${esc(S.ps.error)}</div>`;
+    else if (!list.length) html += `<div class="empty">No reachable node improves this.</div>`;
+    else html += list.map((s, i) => {
+      const g = S.focus === "defence" ? s.ehpPercent : s.dpsPercent;
+      return `<div class="sug ${S.sug === i ? "on" : ""}" data-i="${i}" tabindex="0"><span class="i">${i + 1}</span><span class="n">${esc(s.name)}</span>` +
+        `<span class="g">${pct(g)}</span><span class="d">${s.points} point${s.points === 1 ? "" : "s"}${s.via?.length ? " · via " + s.via.map(esc).join(", ") : ""}` +
+        `${s.attributeNodesOnPath ? ` · ${s.attributeNodesOnPath} attribute node${s.attributeNodesOnPath > 1 ? "s" : ""} (+5 of your choice, not counted)` : ""}</span></div>`;
+    }).join("");
+  }
+  const n = S.sel != null ? byId.get(S.sel) : null;
+  html += `<h3>${n ? "Selected node" : "Tap a node to see what it does"}</h3>`;
+  if (n) {
+    const ev = S.nodeEval[`${S.char}|${n.id}`];
+    html += `<div class="node-info"><b>${esc(n.n || "Node")}</b> <span class="sub">${n.a ? "allocated" : "not allocated"}</span>` +
+      `<div class="sd">${(n.sd || []).map(esc).join("<br>") || "–"}</div>`;
+    if (ev?.busy) html += `<div class="busy-line"><span class="dot busy"></span>Calculating…</div>`;
+    else if (ev?.error) html += `<div class="err">${esc(ev.error)}</div>`;
+    else if (ev) {
+      const r = ev.node;
+      html += r.allocated
+        ? `<div>Removing it frees ${r.pointsFreedIfRemoved} point${r.pointsFreedIfRemoved === 1 ? "" : "s"}: ` +
+          `DPS <b class="${sign(r.dpsPercentIfRemoved)}">${pct(r.dpsPercentIfRemoved)}</b>, EHP <b class="${sign(r.ehpPercentIfRemoved)}">${pct(r.ehpPercentIfRemoved)}</b></div>` +
+          (r.pointsFreedIfRemoved > 1 ? `<div class="note">Includes every node that is only connected through it.</div>` : "")
+        : `<div>${r.points} point${r.points === 1 ? "" : "s"} with path: DPS <b class="${sign(r.dpsPercent)}">${pct(r.dpsPercent)}</b>, ` +
+          `EHP <b class="${sign(r.ehpPercent)}">${pct(r.ehpPercent)}</b></div>`;
+    }
+    else if (n.t !== "c" && !n.asc) html += `<button class="btn" id="evalBtn">${n.a ? "What would removing it cost?" : "What would it give?"}</button>`;
+    html += `</div>`;
+  }
+  if (S.ps?.note && S.focus !== "none") html += `<div class="note">${esc(S.ps.note)}</div>`;
+  el.innerHTML = html;
+  el.querySelectorAll(".sug").forEach((d) => {
+    const pick = () => {
+      const i = +d.dataset.i;
+      S.sug = S.sug === i ? null : i;
+      const s = sugList()[i];
+      if (S.sug != null && s) { S.sel = s.id; const ns = s.ids.map((x) => byId.get(x)).filter(Boolean); if (ns.length) tview = fitView(ns, 1400); }   // with room around the path
+      renderInspector(); queueDraw();
+    };
+    d.onclick = pick; d.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+  });
+  const b = $("evalBtn");
+  if (b) b.onclick = async () => {
+    const key = `${S.char}|${n.id}`;
+    S.nodeEval[key] = { busy: true }; renderInspector();
+    try { S.nodeEval[key] = await call(api("passive") + "?node=" + encodeURIComponent("#" + n.id)); }
+    catch (e) { S.nodeEval[key] = { error: e.message }; }
+    if (S.sel === n.id) renderInspector();
+  };
+}
+
+/* ---------- Character ---------- */
+async function pickChar(name) {
+  S.char = name; localStorage.setItem("char", name);
+  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, error: null });
+  tview = null;
+  $("view-items").dataset.ready = "";
+  renderView(); renderStatus(); loadChat();
+  setBusy("Loading the build", true);
+  try { S.ov = await call(api("overview")); }
+  catch (e) { S.ov = { error: e.message }; }
+  setBusy("Loading the build", false);
+  $("charSub").textContent = S.ov.error ? "" : `${S.ov.ascendancy || S.ov.class}, level ${S.ov.level}`;
+  renderView(); renderStatus();
+  if (S.view === "tree") loadTree();
+  if (S.view === "plan") loadPlan();
+}
+$("charSel").onchange = (e) => pickChar(e.target.value);
+$("reloadBtn").onclick = () => S.char && pickChar(S.char);
+
+async function init() {
+  renderStatus();
+  try {
+    const r = await call("/api/characters");
+    S.chars = r.characters;
+    $("chatModel").textContent = `${r.model} · answers in ${r.language}`;
+  } catch (e) {
+    S.error = e.message; renderStatus();
+    $("view-overview").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; document.body.dataset.v = "overview";
+    return;
+  }
+  if (!S.chars.length) {
+    document.body.dataset.v = "overview";
+    $("view-overview").innerHTML = `<div class="msg">No characters yet. Create a folder under <b>characters/</b> and copy your build XML from Path of Building into it.</div>`;
+    return;
+  }
+  $("charSel").innerHTML = S.chars.map((c) => `<option>${esc(c)}</option>`).join("");
+  const saved = localStorage.getItem("char");
+  const name = S.chars.includes(saved) ? saved : S.chars[0];
+  $("charSel").value = name;
+  show(location.hash.slice(1) || localStorage.getItem("view") || "overview");
+  pickChar(name);
+}
+window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+init();

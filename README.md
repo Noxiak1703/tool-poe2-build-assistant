@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.4). Build overview, item comparison, passive points, support gems and the upgrade plan work.
+> Status: early development (version 0.5). Build overview, item comparison, passive points, support gems, the upgrade plan and a browser UI with the passive tree work.
 
 ## Purpose
 
@@ -56,7 +56,9 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/plan.py` | Upgrade plan per character (`plan.json`, readable copy `plan.md`) |
 | `src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
 | `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
-| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua`, `gems.lua` |
+| `src/poe2_assistant/server.py` | Local web server for the browser UI and its JSON API |
+| `src/poe2_assistant/web/` | Browser UI (plain HTML, CSS and JavaScript, no build step) |
+| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua`, `gems.lua`, `tree.lua` |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
 | `tests/` | Tests that need neither PoB nor Ollama |
 | `config.example.toml` | Example configuration (contains no credentials) |
@@ -67,6 +69,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 - **Path of Building:** a local clone of PathOfBuilding-PoE2. The tool uses `src/HeadlessWrapper.lua`, the build calculation
   (`calcsTab:GetMiscCalculator`) and the item class. PoB itself is not modified.
 - **Build files:** PoB builds as XML, as PoB saves them.
+- **Browser UI:** `http://127.0.0.1:8766` by default (`--host`, `--port`). Tree graphics are read from your PoB clone (`src/TreeData`), not bundled.
 - **No login with GGG** and no internet access apart from what Ollama needs to download models.
 
 ## Setup
@@ -82,6 +85,18 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
    The assistant keeps its upgrade plan in the same folder as `plan.json` and `plan.md`.
 
 ## Usage
+
+### Browser UI
+
+```
+poe2-assistant --serve
+```
+
+Then open http://127.0.0.1:8766. One window for everything: overview, the passive tree (drawn with PoB's own graphics, with the best reachable nodes highlighted), item comparison, support gems, the upgrade plan, and the assistant chat. It adapts to any screen, from a phone to an ultra-wide display such as 2560 × 720.
+
+To use it from a phone or tablet on your home network, start it with `--host 0.0.0.0` and open `http://<your PC's address>:8766` there. The server has no login: only do this on a network you trust.
+
+### Terminal
 
 ```
 poe2-assistant --character my-ranger
@@ -118,6 +133,7 @@ poe2-assistant --ask "Summarise my build briefly."
 - The gem rating takes about half a minute, because every candidate needs a full recalculation.
 - **Making a plan** relies on the language model's judgement. With `qwen3:30b` the tool's numbers are reliable, but the model's own priorities are not always sensible (in a test it put chaos resistance first and made up a search value). Best results: ask for specific comparisons first, then tell it which entries to save.
 - Plan targets are "at least" values; a new target that is already reached is rejected, because that is usually a percentage passed as an absolute value.
+- The browser UI has **no login**. It only listens on this PC unless you start it with `--host`.
 - Removing an allocated passive also removes every node that is only connected through it, as in PoB.
 - Item lines that PoB does not understand are listed in the answer and are missing from the calculation.
 

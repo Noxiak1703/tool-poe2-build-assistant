@@ -1,0 +1,230 @@
+"""Local web server for the browser UI.
+
+    poe2-assistant --serve [--port 8766] [--host 127.0.0.1]
+
+Serves the UI from web/ and a small JSON API. Every character folder under characters/ is
+available; results are cached until the character's build XML changes.
+
+The server has no login. It listens on 127.0.0.1 unless --host says otherwise; only open it
+to your local network (--host 0.0.0.0) if you trust that network.
+"""
+import json
+import mimetypes
+import os
+import re
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import pob
+from .__main__ import build_xml, read_notes
+from .agent import Assistant
+from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives,
+                    weak_spots)
+
+WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+NAME = re.compile(r"^[\w\- ]{1,64}$")
+
+
+class Character:
+    """Cached state for one character folder. Rebuilt when the build XML changes."""
+
+    def __init__(self, cfg, name: str):
+        self.cfg = cfg
+        self.name = name
+        self.folder = os.path.join(cfg.characters_dir, name)
+        self.lock = threading.Lock()       # one PoB-heavy request per character at a time
+        self.chat_lock = threading.Lock()
+        self.mtime = None
+        self._reset()
+
+    def _reset(self):
+        self.xml = build_xml(self.folder)
+        self.mtime = os.path.getmtime(self.xml)
+        self.toolbox = Toolbox(self.cfg.pob_path, self.xml, self.folder)
+        self.assistant = Assistant(self.cfg.ollama_url, self.cfg.model, self.toolbox, read_notes(self.folder),
+                                   language=self.cfg.language, log=self._log)
+        self.cache = {}
+        self.chat_log: list[str] = []
+
+    def fresh(self) -> "Character":
+        xml = build_xml(self.folder)
+        if xml != self.xml or os.path.getmtime(xml) != self.mtime:
+            self._reset()
+        return self
+
+    def _log(self, line: str) -> None:
+        self.chat_log.append(line)
+
+    def cached(self, key: str, fn):
+        if key not in self.cache:
+            with self.lock:
+                if key not in self.cache:
+                    self.cache[key] = fn()
+        return self.cache[key]
+
+
+class App:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.chars: dict[str, Character] = {}
+        self.lock = threading.Lock()
+
+    def names(self) -> list[str]:
+        d = self.cfg.characters_dir
+        if not os.path.isdir(d):
+            return []
+        return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)) and NAME.match(n))
+
+    def char(self, name: str) -> Character:
+        if name not in self.names():
+            raise LookupError(f"Character '{name}' not found.")
+        with self.lock:
+            if name not in self.chars:
+                self.chars[name] = Character(self.cfg, name)
+            return self.chars[name].fresh()
+
+
+def make_handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "poe2-assistant"
+
+        def log_message(self, fmt, *args):  # quiet
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str, cache: str = "no-store"):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, data, code: int = 200):
+            self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _body(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 1_000_000:
+                raise ValueError("Request too large.")
+            return json.loads(self.rfile.read(n) or b"{}")
+
+        def _route(self, method: str):
+            url = urlparse(self.path)
+            path, q = unquote(url.path), {k: v[0] for k, v in parse_qs(url.query).items()}
+            try:
+                if method == "GET" and path.startswith("/treeimg/"):
+                    return self._tree_image(path)
+                if method == "GET" and not path.startswith("/api/"):
+                    return self._static(path)
+                if path == "/api/characters":
+                    return self._json({"characters": app.names(), "model": app.cfg.model, "language": app.cfg.language})
+                m = re.fullmatch(r"/api/c/([^/]+)/([\w/]+)", path)
+                if not m:
+                    return self._json({"error": "Not found."}, 404)
+                c = app.char(m.group(1))
+                self._json(self._api(c, method, m.group(2), q))
+            except LookupError as e:
+                self._json({"error": str(e)}, 404)
+            except (ValueError, pob.PobError) as e:
+                self._json({"error": str(e)}, 400)
+            except Exception as e:  # keep the server alive, but report the error
+                traceback.print_exc()
+                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+
+        def _api(self, c: Character, method: str, what: str, q: dict):
+            tb = c.toolbox
+            if method == "GET":
+                if what == "overview":
+                    ov = c.cached("overview", tb.overview)
+                    return {**ov, "weak_spots": weak_spots(ov)} if "error" not in ov else ov
+                if what == "tree":
+                    return c.cached("tree", lambda: pob.tree(c.cfg.pob_path, c.xml))
+                if what == "passives":
+                    pts = min(max(int(q.get("max_points") or 4), 1), 8)
+                    return c.cached(f"passives{pts}", lambda: pob.suggest_passives(c.cfg.pob_path, c.xml, pts, 8))
+                if what == "passive":
+                    node = q.get("node") or ""
+                    r = c.cached(f"passive:{node}", lambda: pob.passive_node(c.cfg.pob_path, c.xml, node))
+                    return {**r, "condensed": condense_passive_node(r)} if "error" not in r else r
+                if what == "gems":
+                    skill = q.get("skill") or ""
+                    return c.cached(f"gems:{skill}", lambda: pob.gem_options(c.cfg.pob_path, c.xml, skill, 8))
+                if what == "plan":
+                    return json.loads(tb.run("show_plan", {}))
+                if what == "chat":
+                    return {"messages": [m for m in c.assistant.messages if m["role"] in ("user", "assistant") and m.get("content")]}
+            if method == "POST":
+                body = self._body()
+                if what == "compare":
+                    text = str(body.get("text") or "").strip()
+                    if not text:
+                        raise ValueError("Paste an item text first.")
+                    with c.lock:
+                        r = pob.compare_item(c.cfg.pob_path, c.xml, text, str(body.get("slot") or "auto"))
+                    return condense_comparison(r)
+                if what == "plan":
+                    op = body.pop("op", "")
+                    if op not in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):
+                        raise ValueError(f"Unknown plan operation: {op}")
+                    return json.loads(tb.run(op, body))
+                if what == "chat":
+                    msg = str(body.get("message") or "").strip()
+                    if not msg:
+                        raise ValueError("Empty message.")
+                    if not c.chat_lock.acquire(blocking=False):
+                        raise ValueError("The assistant is still answering the previous message.")
+                    try:
+                        c.chat_log = []
+                        t = time.time()
+                        answer = c.assistant.ask(msg)
+                        return {"answer": answer, "steps": c.chat_log, "seconds": round(time.time() - t, 1)}
+                    except RuntimeError as e:  # Ollama not reachable
+                        raise ValueError(str(e)) from None
+                    finally:
+                        c.chat_lock.release()
+                if what == "chat/reset":
+                    c._reset()
+                    return {"ok": True}
+            raise LookupError("Not found.")
+
+        def _static(self, path: str):
+            rel = "index.html" if path in ("/", "") else path.lstrip("/")
+            f = os.path.normpath(os.path.join(WEB, rel))
+            if not f.startswith(WEB + os.sep) or not os.path.isfile(f):
+                return self._send(404, b"not found", "text/plain")
+            with open(f, "rb") as fh:
+                body = fh.read()
+            ctype = mimetypes.guess_type(f)[0] or "application/octet-stream"
+            if ctype.startswith("text/") or ctype.endswith("javascript"):
+                ctype += "; charset=utf-8"
+            self._send(200, body, ctype)
+
+        def _tree_image(self, path: str):
+            # Tree graphics from PoB's TreeData (only .webp/.png, only file names)
+            m = re.fullmatch(r"/treeimg/(\w+)/([\w\-]+\.(webp|png))", path)
+            f = m and os.path.join(app.cfg.pob_path, "src", "TreeData", m.group(1), m.group(2))
+            if not f or not os.path.isfile(f):
+                return self._send(404, b"not found", "text/plain")
+            with open(f, "rb") as fh:
+                self._send(200, fh.read(), f"image/{m.group(3)}", "max-age=86400")
+
+        def do_GET(self):
+            self._route("GET")
+
+        def do_POST(self):
+            self._route("POST")
+
+    return Handler
+
+
+def serve(cfg, host: str = "127.0.0.1", port: int = 8766) -> None:
+    app = App(cfg)
+    httpd = ThreadingHTTPServer((host, port), make_handler(app))
+    print(f"PoE2 build assistant: http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}  (Ctrl+C to stop)")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass

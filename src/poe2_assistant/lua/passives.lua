@@ -68,6 +68,9 @@ local function evaluate(node, override, points)
 	local m = measure(override)
 	local attributes, via = pathInfo(node)
 	local r = describe(node)
+	r.id = node.id
+	r.ids = {}  -- the whole path including the node, for highlighting in the tree
+	for _, p in ipairs(node.path or {}) do r.ids[#r.ids + 1] = p.id end
 	r.points = points
 	r.via = via
 	r.attributeNodesOnPath = attributes
@@ -110,7 +113,14 @@ if mode == "suggest" then
 		end
 	end
 	local function best(field)
-		table.sort(all, function(a, b) return a[field] > b[field] end)
+		-- Deterministic order: per point, then larger total gain, then fewer points, then name
+		local total = field == "dpsPercentPerPoint" and "dpsPercent" or "ehpPercent"
+		table.sort(all, function(a, b)
+			if a[field] ~= b[field] then return a[field] > b[field] end
+			if a[total] ~= b[total] then return a[total] > b[total] end
+			if a.points ~= b.points then return a.points < b.points end
+			return a.name < b.name
+		end)
 		-- Only the best entry per name (the same small node often appears at several distances)
 		local res, names = {}, {}
 		for _, r in ipairs(all) do
@@ -127,10 +137,12 @@ if mode == "suggest" then
 	result.bestForDamage = best("dpsPercentPerPoint")
 	result.bestForDefence = best("ehpPercentPerPoint")
 elseif mode == "node" then
+	-- A node is given by name, or by id as "#1234" (from the tree view)
 	local name = (POBTOOL_ARGS[3] or ""):lower()
+	local byId = tonumber(name:match("^#(%d+)$"))
 	local closest, allocated
-	for _, node in pairs(build.spec.nodes) do
-		if node.dn and node.dn:lower() == name then
+	for id, node in pairs(build.spec.nodes) do
+		if (byId and id == byId) or (not byId and node.dn and node.dn:lower() == name) then
 			if node.alloc and not granted[node.id] then
 				allocated = allocated or node
 			elseif isCandidate(node) and (not closest or node.pathDist < closest.pathDist) then
@@ -147,6 +159,9 @@ elseif mode == "node" then
 		end
 		local m = measure({ removeNodes = set })
 		local r = describe(allocated)
+		r.id = allocated.id
+		r.ids = {}
+		for _, d in ipairs(allocated.depends or { allocated }) do r.ids[#r.ids + 1] = d.id end
 		r.allocated = true
 		r.pointsFreedIfRemoved = count
 		r.changeIfRemoved = changes(m)

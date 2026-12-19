@@ -51,3 +51,7 @@ def passive_node(pob_path: str, build_xml: str, name: str) -> dict:
 
 def gem_options(pob_path: str, build_xml: str, skill: str = "", top: int = 6) -> dict:
     return run(pob_path, "gems.lua", os.path.abspath(build_xml), skill, str(top), timeout=600)
+
+
+def tree(pob_path: str, build_xml: str) -> dict:
+    return run(pob_path, "tree.lua", os.path.abspath(build_xml))

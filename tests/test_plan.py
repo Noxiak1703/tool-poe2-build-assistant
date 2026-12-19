@@ -48,7 +48,8 @@ class PlanStorage(unittest.TestCase):
         p = Plan(self.dir)
         p.add("A")
         self.assertIn("done", p.update(1, status="done"))
-        md = open(os.path.join(self.dir, "plan.md"), encoding="utf-8").read()
+        with open(os.path.join(self.dir, "plan.md"), encoding="utf-8") as f:
+            md = f.read()
         self.assertIn("~~A~~", md)
         self.assertNotIn("done", p.update(1, status="open"))
 
