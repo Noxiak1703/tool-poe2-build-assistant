@@ -165,6 +165,7 @@ const TRANSLATIONS = {
     "Life recovered": "Geheiltes Leben", "Mana recovered": "Geheiltes Mana", "Recovery duration": "Heildauer", "Instant recovery": "Sofort-Heilung",
     "Maximum charges": "Maximale Ladungen", "Charges per use": "Ladungen pro Nutzung", "Effect": "Wirkung", "Charm duration": "Charm-Dauer",
     "Calculated with the {item} in use.": "Gerechnet mit {item} im Einsatz.",
+    "Sockets": "Sockel", "Number of sockets": "Anzahl Sockel", "Socket {n}": "Sockel {n}", "Empty": "Leer",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

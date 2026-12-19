@@ -202,7 +202,7 @@ def make_handler(app: App):
                     # Jewels: the UI shows the sockets itself, so it gets the structured result
                     return r if r.get("kind") == "jewel" else condense_comparison(r)
                 if what in ("craft/mods", "craft/evaluate"):
-                    args = {k: body.get(k) for k in ("base", "ilvl", "slot", "mods", "roll", "rank")}
+                    args = {k: body.get(k) for k in ("base", "ilvl", "slot", "mods", "roll", "rank", "sockets", "runes")}
                     if what == "craft/mods":
                         key = f"craft/mods|{args['base']}|{args['ilvl']}"
                         return c.cached(key, lambda: pob.craft(c.cfg.pob_path, c.xml, "mods", args, config=tb.config))  # cached() locks

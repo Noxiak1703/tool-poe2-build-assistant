@@ -254,10 +254,20 @@ def condense_craft(mods: dict, r: dict) -> dict:
     rk = r.get("ranking") or []
     dmg = sorted((x for x in rk if x["dpsPercent"] > 0), key=lambda x: -x["dpsPercent"])[:8]
     dfn = sorted((x for x in rk if x["ehpPercent"] > 0 or "Life" in x["delta"]), key=lambda x: -x["ehpPercent"])[:6]
+    runes = r.get("runeRanking") or []
+    rune_text = {o["name"]: " / ".join(o["lines"]) for o in r.get("runeOptions") or []}
+
+    def rune(x):
+        return {"name": x["name"], "effect": rune_text.get(x["name"], ""),
+                "main_skill_damage_percent": x["dpsPercent"], "ehp_percent": x["ehpPercent"]}
     return {
         "base": r["base"], "item_level": r["ilvl"], "slot": r["slot"], "main_skill": r.get("mainSkill"),
         "best_for_damage": [line(x) for x in dmg],
         "best_for_defence": [line(x) for x in dfn],
+        **({"max_sockets": r.get("sockets"),
+            "best_runes_for_damage": [rune(x) for x in sorted((x for x in runes if x["dpsPercent"] > 0), key=lambda x: -x["dpsPercent"])[:5]],
+            "best_runes_for_defence": [rune(x) for x in sorted((x for x in runes if x["ehpPercent"] > 0), key=lambda x: -x["ehpPercent"])[:3]]}
+           if runes else {}),
         "note": "Each modifier's gain is measured alone on an otherwise empty item of this base, with the highest roll. "
                 "Max. 3 prefixes and 3 suffixes. PoB has no roll chances: say what to aim for, not how likely it is.",
     }
@@ -591,6 +601,7 @@ class Toolbox:
                 if "error" in mods:
                     return json.dumps(mods)
                 a["base"] = mods["base"]
+                a["sockets"] = mods.get("socketLimit") or 0  # also rate runes for the base's maximum sockets
                 r = pob.craft(self.pob_path, self.build_xml, "evaluate", a, config=self.config)
                 return json.dumps(condense_craft(mods, r), ensure_ascii=False)
             if name == "suggest_passives":

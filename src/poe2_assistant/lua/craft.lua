@@ -148,31 +148,44 @@ end
 
 if mode == "mods" then
 	C.emit({ base = baseName, type = base.type, ilvl = ilvl, implicit = base.implicit and strip(base.implicit) or nil,
-		limit = affixLimit(base), groups = groups() })
+		limit = affixLimit(base), socketLimit = base.socketLimit or 0, groups = groups() })
 	return
 end
 
 -- ---------- evaluate: the crafted item against the equipped one, and each modifier's gain ----------
 local roll = tonumber(args.roll) or 1
+-- Sockets (up to the base's limit) and what is socketed in them: rune or soul core names, "None" = empty
+local socketCount = math.max(0, math.min(base.socketLimit or 0, tonumber(args.sockets) or 0))
+local runes = {}
+for i = 1, socketCount do
+	local r = args.runes and args.runes[i]
+	runes[i] = (type(r) == "string" and data.itemMods.Runes[r]) and r or "None"
+end
 local chosen = {}
 for _, id in ipairs(args.mods or {}) do
 	if pool[id] then chosen[#chosen + 1] = id end
 end
 
-local function itemText(ids)
+local function itemText(ids, runeList)
+	runeList = runeList or runes
 	local implicits = {}
 	if base.implicit then
 		for line in base.implicit:gmatch("[^\n]+") do implicits[#implicits + 1] = itemLib.applyRange(line, roll) end
 	end
-	local t = { header(baseName), "Item Level: " .. ilvl, "Implicits: " .. #implicits }
+	local t = { header(baseName), "Item Level: " .. ilvl }
+	if socketCount > 0 then
+		t[#t + 1] = "Sockets: " .. string.rep("S ", socketCount):sub(1, -2)
+		for i = 1, socketCount do t[#t + 1] = "Rune: " .. (runeList[i] or "None") end
+	end
+	t[#t + 1] = "Implicits: " .. #implicits
 	for _, l in ipairs(implicits) do t[#t + 1] = l end
 	for _, id in ipairs(ids) do
 		for _, l in ipairs(lines(pool[id].mod, roll)) do t[#t + 1] = l end
 	end
 	return table.concat(t, "\n")
 end
-local function makeItem(ids)
-	local item = new("Item"):Item(itemText(ids))
+local function makeItem(ids, runeList)
+	local item = new("Item"):Item(itemText(ids, runeList))
 	item:NormaliseQuality()
 	item:BuildModList()
 	return item
@@ -358,5 +371,46 @@ if args.rank and craftedStats then
 		end
 	end
 	result.ranking = ranking
+end
+-- Runes and soul cores that fit this item (PoB's own list), and what each one adds in one socket:
+-- the first empty socket, or the last one if all are filled
+if socketCount > 0 and craftedStats then
+	local options = {}
+	for _, r in ipairs(build.itemsTab:GetValidRunesForItem(item)) do
+		if r.name ~= "None" and not r.isSocketBound then
+			options[#options + 1] = { name = r.name, type = r.type, level = r.req, lines = r.lines, limit = r.limit }
+		end
+	end
+	table.sort(options, function(a, b) return a.name < b.name end)
+	result.runeOptions = options
+	result.runes = runes
+	result.sockets = socketCount
+	if args.rank then
+		local target = socketCount
+		for i = 1, socketCount do
+			if runes[i] == "None" then target = i break end
+		end
+		local runeRanking = {}
+		for _, o in ipairs(options) do
+			local list = {}
+			for i = 1, socketCount do list[i] = runes[i] end
+			list[target] = o.name
+			local st = measure(makeItem(chosen, list))
+			if st then
+				local d = {}
+				for k, v in pairs(st) do
+					local b = craftedStats[k]
+					if type(v) == "number" and type(b) == "number" and math.abs(v - b) >= 0.05 then
+						d[k] = math.floor((v - b) * 10 + 0.5) / 10
+					end
+				end
+				runeRanking[#runeRanking + 1] = { name = o.name, delta = d,
+					dpsPercent = craftedStats.DPS > 0 and math.floor((st.DPS / craftedStats.DPS - 1) * 1000 + 0.5) / 10 or 0,
+					ehpPercent = (craftedStats.TotalEHP or 0) > 0 and math.floor((st.TotalEHP / craftedStats.TotalEHP - 1) * 1000 + 0.5) / 10 or 0 }
+			end
+		end
+		result.runeRanking = runeRanking
+		result.runeTarget = target
+	end
 end
 C.emit(result)

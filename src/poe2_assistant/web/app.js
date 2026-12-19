@@ -444,7 +444,7 @@ const CRAFT_OWN = {
   Charm: [["CharmDuration", "Charm duration"], ["Charges", "Maximum charges"], ["ChargesUsed", "Charges per use"], ["ItemEffect", "Effect"]],
 };
 const LOWER_IS_BETTER = new Set(["ChargesUsed", "FlaskDuration"]);
-const CR = { bases: null, type: "", base: "", ilvl: 82, roll: 1, mods: [], data: null, ev: null, busy: false, sort: "DPS", src: "all", q: "", seq: 0, socket: "auto" };
+const CR = { bases: null, type: "", base: "", ilvl: 82, roll: 1, mods: [], data: null, ev: null, busy: false, sort: "DPS", src: "all", q: "", seq: 0, socket: "auto", sockets: null, runes: [] };
 
 async function loadCraft() {
   if (!S.char) return;
@@ -486,6 +486,9 @@ async function craftLoad() {
   // Keep only modifiers that still exist at this item level
   const ids = new Set((CR.data.groups || []).flatMap((g) => g.tiers.filter((x) => x.level <= CR.ilvl).map((x) => x.id)));
   CR.mods = CR.mods.filter((id) => ids.has(id));
+  const lim = CR.data.socketLimit || 0;
+  if (CR.sockets == null || CR.sockets > lim) CR.sockets = lim;
+  CR.runes = CR.runes.slice(0, CR.sockets);
   craftEval();
 }
 async function craftEval() {
@@ -493,7 +496,7 @@ async function craftEval() {
   const seq = ++CR.seq;
   CR.busy = true; renderCraft(); setBusy("Calculating the crafted item", true);
   try {
-    const r = await call(api("craft/evaluate"), { base: CR.base, ilvl: CR.ilvl, mods: CR.mods, roll: CR.roll, rank: true, slot: CR.socket });
+    const r = await call(api("craft/evaluate"), { base: CR.base, ilvl: CR.ilvl, mods: CR.mods, roll: CR.roll, rank: true, slot: CR.socket, sockets: CR.sockets || 0, runes: CR.runes });
     if (seq === CR.seq) CR.ev = r;
   } catch (e) { if (seq === CR.seq) CR.ev = { error: e.message }; }
   setBusy("Calculating the crafted item", false);
@@ -547,6 +550,28 @@ function renderCraft() {
     }
     return h;
   };
+
+  // Sockets: how many, and a rune or soul core in each (sorted by the chosen value, with its gain)
+  function socketRows() {
+    const lim = d?.socketLimit || 0;
+    if (!lim) return "";
+    let h = `<div class="cm-head">${t("Sockets")}</div><div class="cm sock"><div class="ml">${t("Number of sockets")}</div>` +
+      `<select id="crSockets" aria-label="${t("Number of sockets")}">${Array.from({ length: lim + 1 }, (_, i) => `<option value="${i}" ${i === CR.sockets ? "selected" : ""}>${i}</option>`).join("")}</select></div>`;
+    const opts = ev?.runeOptions || [];
+    const rr = new Map((ev?.runeRanking || []).map((r) => [r.name, r]));
+    const sorted = [...opts].sort((a, b) => (craftGain(rr.get(b.name)) ?? -1e9) - (craftGain(rr.get(a.name)) ?? -1e9) || a.name.localeCompare(b.name));
+    for (let i = 0; i < (CR.sockets || 0); i++) {
+      const cur = CR.runes[i] || "None";
+      const curOpt = opts.find((o) => o.name === cur);
+      h += `<div class="cm sock"><div class="ml">${t("Socket {n}", { n: i + 1 })}${curOpt ? `<span class="d">${curOpt.lines.map(esc).join(", ")}</span>` : ""}</div>` +
+        `<select data-rune="${i}" aria-label="${t("Socket {n}", { n: i + 1 })}"><option value="None">${t("Empty")}</option>` +
+        sorted.map((o) => {
+          const g = craftGain(rr.get(o.name));
+          return `<option value="${esc(o.name)}" ${o.name === cur ? "selected" : ""}>${esc(o.name)}${g ? " (" + craftGainText(g) + ")" : ""}</option>`;
+        }).join("") + `</select></div>`;
+    }
+    return h;
+  }
 
   // Comparison with the worn item
   let cmp = "";
@@ -605,7 +630,7 @@ function renderCraft() {
       (d?.implicit ? `<div class="note">${t("Implicit")}: ${esc(d.implicit)}</div>` : "") +
     `</div></section>` +
     `<section class="panel c-item"><h2>${t("Your item")}<span class="sub">${CR.busy ? `<span class="dot busy"></span>` : ""}${count("Prefix")}/${limit} ${t("Prefix")} · ${count("Suffix")}/${limit} ${t("Suffix")}</span></h2>` +
-      `<div class="cm-head">${t("Prefixes")}</div>${slotRows("Prefix")}<div class="cm-head">${t("Suffixes")}</div>${slotRows("Suffix")}` +
+      `<div class="cm-head">${t("Prefixes")}</div>${slotRows("Prefix")}<div class="cm-head">${t("Suffixes")}</div>${slotRows("Suffix")}` + socketRows() +
       `<div class="line" style="margin-top:10px"><button class="btn small" id="crCopy" ${ev ? "" : "disabled"}>${t("Copy item text")}</button>` +
       `<button class="btn small ghost" id="crClear" ${CR.mods.length ? "" : "disabled"}>${t("Clear")}</button></div>${cmp}</section></div>` +
     `<section class="panel c-mods"><h2>${t("Modifiers")}<span class="sub">${t("Gain of the best tier at this item level")}</span></h2>` +
@@ -614,9 +639,15 @@ function renderCraft() {
       `<select id="crSort" aria-label="${t("Sort by")}">${sorts.map(([k, l]) => `<option value="${k}" ${k === CR.sort ? "selected" : ""}>${t("Sort: {by}", { by: t(l) })}</option>`).join("")}</select></div>` +
       `<div class="mod-list">${list}</div></section></div>`;
 
-  $("crType").onchange = (e) => { CR.type = e.target.value; CR.socket = "auto"; pickCraftBase(); };
+  $("crType").onchange = (e) => { CR.type = e.target.value; CR.socket = "auto"; CR.sockets = null; CR.runes = []; pickCraftBase(); };
   if ($("crSocket")) $("crSocket").onchange = (e) => { CR.socket = e.target.value; craftEval(); };
-  $("crBase").onchange = (e) => { CR.base = e.target.value; CR.mods = []; CR.ev = null; craftLoad(); };
+  $("crBase").onchange = (e) => { CR.base = e.target.value; CR.mods = []; CR.ev = null; CR.sockets = null; CR.runes = []; craftLoad(); };
+  if ($("crSockets")) $("crSockets").onchange = (e) => { CR.sockets = Number(e.target.value); CR.runes = CR.runes.slice(0, CR.sockets); craftEval(); };
+  el.querySelectorAll("[data-rune]").forEach((s) => (s.onchange = () => {
+    const i = Number(s.dataset.rune);
+    while (CR.runes.length < i) CR.runes.push("None");
+    CR.runes[i] = s.value; craftEval();
+  }));
   $("crIlvl").onchange = (e) => { CR.ilvl = Math.max(1, Math.min(100, Number(e.target.value) || 82)); craftLoad(); };
   $("crRoll").onchange = (e) => { CR.roll = Number(e.target.value); craftEval(); };
   $("crSrc").onchange = (e) => { CR.src = e.target.value; renderCraft(); };
