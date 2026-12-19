@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from poe2_assistant.agent import extract_items  # noqa: E402
 from poe2_assistant.tools import (  # noqa: E402
-    condense_comparison, condense_overview, condense_passive_node, condense_passives)
+    condense_comparison, condense_gems, condense_overview, condense_passive_node, condense_passives)
 
 DAGGER = """Item Class: Daggers
 Rarity: Rare
@@ -134,6 +134,31 @@ class CondensePassives(unittest.TestCase):
                                            "changeIfRemoved": {"dps": -300}, "stats": []}}
         out = condense_passive_node(r)
         self.assertEqual(out["summary"], "Removing Moment of Truth frees 3 points: DPS -10.1 %, EHP +0.0 %")
+
+
+class CondenseGems(unittest.TestCase):
+    def setUp(self):
+        self.r = {
+            "skill": "Stab", "dps": 1000,
+            "currentSupports": [{"name": "Weak II", "dpsPercentIfRemoved": -18.6}],
+            "bestSwaps": [{"remove": "Weak II", "add": "Fast", "dpsPercent": 14.1, "tier": 4},
+                          {"remove": "Weak II", "add": "Slow", "dpsPercent": -5.7, "tier": 4}],
+            "bestToAdd": [{"name": "Fast", "tier": 4, "dpsPercentIfAdded": 40.3,
+                           "replacesSameFamily": "Weak II", "usedInOtherSkills": ["Throw"]}],
+            "unverifiedAvailability": [{"name": "Bleed III", "tier": 0, "dpsPercentIfAdded": 69}],
+        }
+
+    def test_lines(self):
+        out = condense_gems(self.r)
+        self.assertEqual(out["current_supports"], ["Weak II: worth 18.6 % DPS (lost if removed)"])
+        self.assertEqual(out["best_swaps"], ["Replace Weak II with Fast (tier 4): DPS +14.1 %"])
+        self.assertIn("same gem family as Weak II", out["best_to_add"][0])
+        self.assertIn("already used in: Throw", out["best_to_add"][0])
+
+    def test_tier_zero_gems_stay_separate(self):
+        out = condense_gems(self.r)
+        self.assertEqual(out["unverified_availability"], ["Bleed III: DPS +69.0 % if added"])
+        self.assertFalse(any("Bleed" in line for line in out["best_to_add"] + out["best_swaps"]))
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.2). Build overview, item comparison and passive points work.
+> Status: early development (version 0.3). Build overview, item comparison, passive points and support gems work.
 
 ## Purpose
 
@@ -14,8 +14,9 @@ For players who want to make build decisions with real numbers without operating
 - Paste an item from the game → comparison with the equipped item (damage per skill, life, EHP, resistances, attributes) → recommendation
 - Summarise the build and point out weaknesses
 - Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
+- Support gems: what each current support of a skill is worth, which supports would add the most, and the best swap for the weakest one
 
-Planned: evaluating gem options, keeping an upgrade plan per character.
+Planned: keeping an upgrade plan per character, an easier way to update the build after a re-import.
 
 Maintainer: [prevenom](https://github.com/prevenom). Please report questions and bugs as issues.
 
@@ -53,7 +54,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
 | `src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
 | `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
-| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua` |
+| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua`, `gems.lua` |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
 | `tests/` | Tests that need neither PoB nor Ollama |
 | `config.example.toml` | Example configuration (contains no credentials) |
@@ -108,6 +109,10 @@ poe2-assistant --ask "Summarise my build briefly."
 - **Passive suggestions** rate each node on its own (with its path); the gains of several suggestions are not simply additive.
 - Small **attribute nodes** on a path are counted without a stat, because in game you choose +5 Str, Dex or Int for each.
 - **Ascendancy points** are not part of the suggestions.
+- **Support gems** are rated by damage of the chosen skill only. Supports whose effect depends on a condition use PoB's configuration of the build.
+- Support gems **without a gem tier** in PoB's data are listed separately and never recommended directly: some no longer exist in the live game (e.g. Bleed I-IV), others are lineage supports that only drop.
+- "If added" assumes a free support socket in the skill gem; the tool does not check how many sockets the gem has.
+- The gem rating takes about half a minute, because every candidate needs a full recalculation.
 - Removing an allocated passive also removes every node that is only connected through it, as in PoB.
 - Item lines that PoB does not understand are listed in the answer and are missing from the calculation.
 

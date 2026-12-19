@@ -69,6 +69,22 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "gem_options",
+            "description": "Calculates in Path of Building how much each current support gem of a skill is worth, which "
+                           "other support gems would add the most damage, and the best swap for the weakest support. "
+                           "Takes about half a minute.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill": {"type": "string",
+                              "description": "Skill gem name, e.g. 'Blade of Night'. Leave out for the main damage skill."},
+                },
+            },
+        },
+    },
 ]
 
 # Smaller changes are rounding noise
@@ -210,6 +226,34 @@ def condense_passive_node(r: dict) -> dict:
     }
 
 
+def condense_gems(r: dict) -> dict:
+    if "error" in r:
+        return r
+
+    def add_line(c: dict) -> str:
+        line = f"{c['name']} (tier {c['tier']}): DPS {c['dpsPercentIfAdded']:+.1f} % if added (needs a free support socket)"
+        if c.get("replacesSameFamily"):
+            line += f"; same gem family as {c['replacesSameFamily']}, so it would replace it"
+        if c.get("usedInOtherSkills"):
+            line += f"; already used in: {', '.join(c['usedInOtherSkills'])}"
+        return line
+
+    return {
+        "skill": r.get("skill"),
+        "dps": r.get("dps"),
+        "current_supports": [f"{s['name']}: worth {-s['dpsPercentIfRemoved']:.1f} % DPS (lost if removed)"
+                             for s in r.get("currentSupports") or []],
+        "best_swaps": [f"Replace {s['remove']} with {s['add']} (tier {s['tier']}): DPS {s['dpsPercent']:+.1f} %"
+                       for s in r.get("bestSwaps") or [] if s["dpsPercent"] > 0],  # swaps that lose damage are no option
+        "best_to_add": [add_line(c) for c in r.get("bestToAdd") or []],
+        "unverified_availability": [f"{c['name']}: DPS {c['dpsPercentIfAdded']:+.1f} % if added"
+                                    for c in r.get("unverifiedAvailability") or []],
+        "note": "Gems in unverified_availability have no gem tier in PoB's data. Some no longer exist in the live game "
+                "(e.g. 'Bleed I-IV'), others are lineage supports that only drop. Never recommend them as a plain option: "
+                "the player must first check that the gem appears in the in-game Gemcutting window or on the trade site.",
+    }
+
+
 class Toolbox:
     def __init__(self, pob_path: str, build_xml: str):
         self.pob_path = pob_path
@@ -240,6 +284,9 @@ class Toolbox:
             if name == "evaluate_passive":
                 r = pob.passive_node(self.pob_path, self.build_xml, str(args.get("name") or ""))
                 return json.dumps(condense_passive_node(r), ensure_ascii=False)
+            if name == "gem_options":
+                r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""))
+                return json.dumps(condense_gems(r), ensure_ascii=False)
             return json.dumps({"error": f"Unknown tool: {name}"})
         except pob.PobError as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)

@@ -47,3 +47,7 @@ def suggest_passives(pob_path: str, build_xml: str, max_points: int = 4, top: in
 
 def passive_node(pob_path: str, build_xml: str, name: str) -> dict:
     return run(pob_path, "passives.lua", os.path.abspath(build_xml), "node", name)
+
+
+def gem_options(pob_path: str, build_xml: str, skill: str = "", top: int = 6) -> dict:
+    return run(pob_path, "gems.lua", os.path.abspath(build_xml), skill, str(top), timeout=600)
