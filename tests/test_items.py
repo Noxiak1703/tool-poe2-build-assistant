@@ -61,6 +61,23 @@ class ExtractItems(unittest.TestCase):
         self.assertEqual([x["modifier"] for x in out["best_for_damage"]], ["(170-179)% increased Physical Damage"])
         self.assertEqual(out["best_for_defence"][0]["resistances"], {"Cold": 18})
 
+    def test_appraisal_summary(self):
+        from poe2_assistant.tools import appraisal_summary
+        cmp = {"options": [{"slot": "Weapon 2", "main_skill_damage_percent": -3.0, "ehp_percent": 0}]}
+        app = {"rarity": "RARE", "ilvl": 82, "slot": "Weapon 2", "craftable": True, "limit": 3,
+               "prefixes": 2, "suffixes": 3, "openPrefixes": 1, "openSuffixes": 0,
+               "modifiers": [
+                   {"lines": ["(a)"], "type": "Prefix", "tier": 1, "tiers": 9, "bestTier": 1, "source": "natural"},
+                   {"lines": ["(b)"], "type": "Suffix", "tier": 2, "tiers": 6, "bestTier": 1, "source": "natural"},
+                   {"lines": ["(c)"], "type": "Prefix", "tier": 6, "tiers": 8, "bestTier": 2, "source": "natural"}],
+               "craftOptions": [{"lines": ["(d)"], "type": "Prefix", "tier": 1, "dpsPercent": 12.0, "ehpPercent": 0}]}
+        out = appraisal_summary(app, cmp)
+        self.assertFalse(out["verdict"]["use"])
+        self.assertTrue(out["verdict"]["craft"])
+        self.assertTrue(out["verdict"]["sell_check"])  # two top-tier modifiers, no gain for this build
+        self.assertEqual(out["weakest_modifier"]["text"], "(c)")
+        self.assertEqual(out["best_crafts"][0]["modifier"], "(d)")
+
     def test_trade_site_text(self):
         trade = ("Corruption Song\nCinquedea\nDagger\nPhysical Damage: 60-137\nCritical Hit Chance: 15.00%\n"
                  "Item Level: 64\nRequires: Level 61, 69 Dex, 49 Int\n76% increased Physical Damage\n"

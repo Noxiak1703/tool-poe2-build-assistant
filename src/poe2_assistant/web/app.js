@@ -250,7 +250,41 @@ function renderItems() {
           `<td class="v ${statTone(k, v.diff)}">${v.diff > 0 ? "+" : ""}${fmt(v.diff, Math.abs(v.diff) < 10 ? 1 : 0)}</td></tr>`).join("") + `</table>` : "") +
       `<details class="note"><summary>${t("Damage of all skills")}</summary><table class="t">` +
         Object.entries(o.damage).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="v">${fmt(v.before)} → ${fmt(v.after)}</td><td class="v ${sign(v.percent)}">${pct(v.percent)}</td></tr>`).join("") +
-      `</table></details></section>`).join("") + `</div>`;
+      `</table></details></section>`).join("") + `</div>` + appraisalHtml(c.appraisal, c.options[0]);
+}
+// Use, craft or sell? Facts from PoB; prices only on the trade site (the tool does not search there)
+function appraisalHtml(a, best) {
+  if (!a) return "";
+  if (a.error) return `<div class="note">${esc(t("No assessment: {e}", { e: a.error }))}</div>`;
+  const v = a.verdict || {};
+  const tierText = (m) => m.tier ? `T${m.tier}/${m.tiers}` + (m.best_tier_at_item_level && m.best_tier_at_item_level !== m.tier ? ` · ${t("best possible T{n}", { n: m.best_tier_at_item_level })}` : "") : "–";
+  const use = `<section class="panel"><h2>${t("For you")}</h2><div class="hero"><div class="value ${v.use ? "pos" : "muted"}" style="font-size:24px">${v.use ? t("Use it") : t("No gain for you")}</div></div>` +
+    `<div class="note">${esc(t("{skill} {dps}, EHP {ehp} in {slot}", { skill: S.cmp.main_skill, dps: pct(best?.main_skill_damage_percent), ehp: pct(best?.ehp_percent), slot: t(best?.slot || "") }))}</div></section>`;
+  let craft;
+  if (!a.craftable) {
+    craft = `<div class="note">${t(a.corrupted ? "Corrupted: it cannot be crafted on." : a.sanctified ? "Sanctified: it cannot be crafted on." : "Only rare and magic items can be crafted on.")}</div>`;
+  } else {
+    const open = (a.open_prefixes || 0) + (a.open_suffixes || 0);
+    craft = `<div class="fact"><span class="dot ${open ? "ok" : "warn"}"></span>${esc(t("Free: {p} prefix, {s} suffix", { p: a.open_prefixes, s: a.open_suffixes }))}</div>` +
+      (a.best_crafts?.length ? `<table class="t" style="margin-top:8px"><tr><th>${t("Best addition")}</th><th class="v">DPS</th><th class="v">EHP</th></tr>` +
+        a.best_crafts.slice(0, 4).map((o) => `<tr><td>${esc(o.modifier)}<div class="sub">${t(o.type)} · T${o.tier}${o.essences ? " · " + esc(t("Essence: {list}", { list: o.essences.slice(-1)[0] })) : ""}</div></td>` +
+          `<td class="v ${sign(o.main_skill_damage_percent)}">${pct(o.main_skill_damage_percent)}</td><td class="v ${sign(o.ehp_percent)}">${pct(o.ehp_percent)}</td></tr>`).join("") + `</table>` +
+        `<div class="note">${t("With a middle roll. Omens can aim an Exalted Orb at the free side (see Crafting).")}</div>` : "") +
+      (a.weakest_modifier ? `<div class="fact"><span class="dot warn"></span>${esc(t(a.weakest_modifier.type === "Prefix" ? "Weakest: {m} ({tier}, best possible T{best}). Omen of {side} Annulment removes one of the prefixes, an Exalted Orb then adds a new one." : "Weakest: {m} ({tier}, best possible T{best}). Omen of {side} Annulment removes one of the suffixes, an Exalted Orb then adds a new one.", {
+        m: a.weakest_modifier.text, tier: "T" + a.weakest_modifier.tier, best: a.weakest_modifier.best_tier_at_item_level,
+        side: a.weakest_modifier.type === "Prefix" ? "Sinistral" : "Dextral" }))}</div>` : "");
+  }
+  const crafting = `<section class="panel"><h2>${t("Crafting")}<span class="sub">${v.craft ? t("worth a try") : t("little to gain")}</span></h2>${craft}</section>`;
+  const sell = `<section class="panel"><h2>${t("Selling")}<span class="sub">${t("{n} top-tier modifiers", { n: a.top_tier_modifiers })}</span></h2>` +
+    `<div class="fact"><span class="dot ${v.sell_check ? "ok" : "muted"}"></span>${v.sell_check ? t("Several top tiers and no use for you: check the price.") : v.use ? t("Better used than sold.") : t("Few top tiers: probably worth little (estimate).")}</div>` +
+    `<div class="line" style="margin-top:8px"><a class="btn small" href="https://www.pathofexile.com/trade2" target="_blank" rel="noopener noreferrer">${t("Open the trade site")}</a></div>` +
+    `<div class="note">${t("The tool knows no prices. Search for the base with these modifiers yourself.")}</div></section>`;
+  const mods = `<section class="panel span2"><h2>${t("Modifiers")}<span class="sub">${esc(t("Item level {n} · {p}/{l} prefixes · {s}/{l} suffixes", { n: a.item_level, p: a.prefixes, s: a.suffixes, l: a.limit }))}</span></h2>` +
+    `<table class="t"><tr><th>${t("Modifier")}</th><th>${t("Type")}</th><th class="v">${t("Tier")}</th></tr>` +
+    a.modifiers.map((m) => `<tr><td>${esc(m.text)}</td><td>${t(m.type)}${m.source !== "natural" ? " · " + t(m.source) : ""}</td><td class="v">${tierText(m)}</td></tr>`).join("") +
+    a.implicit_lines.map((l) => `<tr><td>${esc(l)}</td><td>${t("Implicit")}</td><td class="v">–</td></tr>`).join("") +
+    a.unknown_lines.map((l) => `<tr><td>${esc(l)}</td><td class="muted">${t("not recognised")}</td><td class="v">–</td></tr>`).join("") + `</table></section>`;
+  return `<div class="page-head" style="margin-top:22px"><h1>${t("Use, craft or sell?")}</h1></div><div class="grid">${use}${crafting}${sell}${mods}</div>`;
 }
 // A jewel is tried in the jewel sockets of the passive tree (allocated ones and those within reach)
 function renderJewel(r, c) {

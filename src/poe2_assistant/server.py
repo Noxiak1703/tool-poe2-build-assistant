@@ -24,8 +24,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import builds, history, pob
 from .__main__ import build_xml, character_settings, read_notes
-from .agent import Assistant
-from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives,
+from .agent import Assistant, from_trade_site
+from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives, appraisal_summary,
                     weak_spots)
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -197,10 +197,18 @@ def make_handler(app: App):
                     text = str(body.get("text") or "").strip()
                     if not text:
                         raise ValueError("Paste an item text first.")
+                    text = from_trade_site(text) or text  # text copied from the trade site has no "Rarity:" line
                     with c.lock:
                         r = pob.compare_item(c.cfg.pob_path, c.xml, text, str(body.get("slot") or "auto"), config=tb.config)
                     # Jewels: the UI shows the sockets itself, so it gets the structured result
-                    return r if r.get("kind") == "jewel" else condense_comparison(r)
+                    if r.get("kind") == "jewel":
+                        return r
+                    out = condense_comparison(r)
+                    if "error" not in out and out.get("options"):
+                        with c.lock:
+                            app = pob.appraise(c.cfg.pob_path, c.xml, text, out["options"][0]["slot"], config=tb.config)
+                        out["appraisal"] = appraisal_summary(app, out)
+                    return out
                 if what in ("craft/mods", "craft/evaluate"):
                     args = {k: body.get(k) for k in ("base", "ilvl", "slot", "mods", "roll", "rank", "sockets", "runes")}
                     if what == "craft/mods":

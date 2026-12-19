@@ -5,6 +5,8 @@
 --   evaluate: { base, ilvl, slot = "auto" | slot name, mods = { modId, ... }, roll = 0..1, rank = true|false }
 -- Modifiers come from three sources: "natural" (normal rolls), "essence" and "desecrated".
 -- Rolls inside a range are set by `roll` (1 = highest value, 0.5 = middle).
+--   appraise: { text = item text (game or trade site), slot } -> which modifiers the item has (tier,
+--             prefix or suffix), free slots, and what the best modifier for each free slot would add
 local C = dofile(POBTOOL_DIR .. "/common.lua")
 C.loadBuild(POBTOOL_ARGS[1])
 local mode = POBTOOL_ARGS[2]
@@ -51,6 +53,20 @@ if mode == "bases" then
 	end)
 	C.emit({ bases = list })
 	return
+end
+
+-- appraise: the pasted item decides base and item level
+local given = nil
+if mode == "appraise" then
+	local raw = tostring(args.text or ""):gsub("\r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+	given = new("Item"):Item(raw)
+	if not given.base then
+		C.emit({ error = "PoB could not read the item (unknown base type)." })
+		return
+	end
+	given.rawText = raw
+	args.base = given.baseName
+	args.ilvl = given.itemLevel or 82
 end
 
 local baseName = tostring(args.base or "")
@@ -200,7 +216,11 @@ local function makeItem(ids, runeList)
 	return item
 end
 
-local item = makeItem(chosen)
+local item = given or makeItem(chosen)
+if given then
+	item:NormaliseQuality()
+	item:BuildModList()
+end
 local limit = affixLimit(base)
 
 -- Jewels: the passive tree's sockets, allocated ones and unallocated ones up to 4 points away
@@ -335,6 +355,126 @@ end
 local prefixes, suffixes = 0, 0
 for _, id in ipairs(chosen) do
 	if pool[id].mod.type == "Prefix" then prefixes = prefixes + 1 else suffixes = suffixes + 1 end
+end
+
+-- ---------- appraise: what the pasted item has, and what crafting could add ----------
+if given then
+	-- Turns a modifier text such as "(170-179)% increased Physical Damage" into a pattern with captures
+	-- and the ranges of its numbers
+	local function template(line)
+		local ranges = {}
+		local pat = line:gsub("%((%-?[%d%.]+)%-(%-?[%d%.]+)%)", function(a, b)
+			ranges[#ranges + 1] = { tonumber(a), tonumber(b) }
+			return "\1"
+		end)
+		pat = pat:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1"):gsub("\1", "(%%-?[%%d%%.]+)")
+		return "^" .. pat .. "$", ranges
+	end
+	local function fits(line, modLine)
+		local pat, ranges = template(modLine)
+		if #ranges == 0 then return line:match(pat) ~= nil end
+		local caps = { line:match(pat) }
+		if #caps ~= #ranges then return false end
+		for i, r in ipairs(ranges) do
+			local v = tonumber(caps[i])
+			local lo, hi = math.min(r[1], r[2]), math.max(r[1], r[2])
+			if not v or v < lo - 1e-6 or v > hi + 1e-6 then return false end
+		end
+		return true
+	end
+	-- Tier numbers per group (1 = highest), as in groups()
+	local tierOf, tiersIn, bestAt = {}, {}, {}
+	for _, g in ipairs(groups()) do
+		for _, t in ipairs(g.tiers) do tierOf[t.id] = t.tier end
+		for _, t in ipairs(g.tiers) do tiersIn[t.id] = #g.tiers end
+		if g.best then for _, t in ipairs(g.tiers) do bestAt[t.id] = pool[g.best] and (function()
+			for _, x in ipairs(g.tiers) do if x.id == g.best then return x.tier end end end)() end end
+	end
+
+	local lines = {}
+	for _, ml in ipairs(item.explicitModLines or {}) do lines[#lines + 1] = { text = ml.line, used = false } end
+	local found, usedGroups = {}, {}
+	-- Modifiers with several lines first (hybrids), then single lines
+	local ids = {}
+	for id in pairs(pool) do ids[#ids + 1] = id end
+	table.sort(ids, function(a, b)
+		local na, nb = #pool[a].mod, #pool[b].mod
+		if na ~= nb then return na > nb end
+		return (pool[a].mod.level or 0) > (pool[b].mod.level or 0)
+	end)
+	for _, id in ipairs(ids) do
+		local mod = pool[id].mod
+		local g = mod.group or id
+		if not usedGroups[pool[id].source .. g] then
+			local hit, taken = {}, {}
+			for _, ml in ipairs(mod) do
+				for li, l in ipairs(lines) do
+					if not l.used and not taken[li] and fits(l.text, ml) then taken[li] = true; hit[#hit + 1] = li; break end
+				end
+			end
+			if #hit == #mod then
+				for _, li in ipairs(hit) do lines[li].used = true end
+				usedGroups[pool[id].source .. g] = true
+				local textLines = {}
+				for _, li in ipairs(hit) do textLines[#textLines + 1] = lines[li].text end
+				found[#found + 1] = { id = id, group = g, type = mod.type, source = pool[id].source, lines = textLines,
+					tier = tierOf[id], tiers = tiersIn[id], bestTier = bestAt[id], level = mod.level }
+			end
+		end
+	end
+	-- Lines left over: the base's implicit (trade site texts have no separate implicit section) or unknown
+	local unknown, implicit = {}, {}
+	for _, l in ipairs(lines) do
+		if not l.used then
+			local isImplicit = false
+			for line in (base.implicit or ""):gmatch("[^\n]+") do
+				if fits(l.text, strip(line)) then isImplicit = true end
+			end
+			if isImplicit then implicit[#implicit + 1] = l.text else unknown[#unknown + 1] = l.text end
+		end
+	end
+	local pre, suf = 0, 0
+	for _, f in ipairs(found) do if f.type == "Prefix" then pre = pre + 1 else suf = suf + 1 end end
+
+	local rarity = item.rarity
+	local craftable = (rarity == "RARE" or rarity == "MAGIC") and not item.corrupted and not item.sanctified and not item.mirrored
+	local out = {
+		appraise = true, base = baseName, ilvl = ilvl, slot = slot, rarity = rarity, mainSkill = mainName,
+		corrupted = item.corrupted and true or false, sanctified = item.sanctified and true or false,
+		modifiers = found, unknownLines = unknown, implicitLines = implicit, prefixes = pre, suffixes = suf, limit = limit,
+		openPrefixes = math.max(0, limit - pre), openSuffixes = math.max(0, limit - suf), craftable = craftable,
+	}
+	-- Best modifier for each free slot: added with a middle roll to the item as it is, in the given slot
+	if craftable and craftedStats and (out.openPrefixes > 0 or out.openSuffixes > 0) then
+		local ranking = {}
+		for _, g in ipairs(groups()) do
+			local e = g.best and pool[g.best]
+			local free = (g.type == "Prefix" and out.openPrefixes > 0) or (g.type == "Suffix" and out.openSuffixes > 0)
+			if e and free and g.source ~= "desecrated" and not usedGroups[e.source .. (e.mod.group or g.best)] then
+				local add = table.concat(lines and (function()
+					local l = {}
+					for i, x in ipairs(e.mod) do l[i] = itemLib.applyRange(x, 0.5) end
+					return l end)() or {}, "\n")
+				local ok, it = pcall(function()
+					local x = new("Item"):Item(given.rawText .. "\n" .. add)
+					x:NormaliseQuality(); x:BuildModList()
+					return x
+				end)
+				local st = ok and measure(it)
+				if st then
+					local x = g.tiers[1]
+					for _, tt in ipairs(g.tiers) do if tt.id == g.best then x = tt end end
+					ranking[#ranking + 1] = { type = g.type, lines = x.lines, tier = x.tier, level = x.level, essences = x.essences,
+						dpsPercent = craftedStats.DPS > 0 and math.floor((st.DPS / craftedStats.DPS - 1) * 1000 + 0.5) / 10 or 0,
+						ehpPercent = (craftedStats.TotalEHP or 0) > 0 and math.floor((st.TotalEHP / craftedStats.TotalEHP - 1) * 1000 + 0.5) / 10 or 0 }
+				end
+			end
+		end
+		table.sort(ranking, function(a, b) return (a.dpsPercent + a.ehpPercent) > (b.dpsPercent + b.ehpPercent) end)
+		out.craftOptions = ranking
+	end
+	C.emit(out)
+	return
 end
 
 local result = {

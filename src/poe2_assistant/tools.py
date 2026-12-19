@@ -236,6 +236,61 @@ def condense_overview(r: dict) -> dict:
     return out
 
 
+def appraisal_summary(a: dict, comparison: dict) -> dict:
+    """Is the item worth using, crafting on or selling? Facts from PoB; no prices (no trade searches)."""
+    if not a or "error" in a:
+        return {"error": (a or {}).get("error", "no appraisal")}
+    opts = [o for o in comparison.get("options") or [] if "error" not in o]
+    best = opts[0] if opts else {}
+    dps, ehp = best.get("main_skill_damage_percent") or 0, best.get("ehp_percent") or 0
+    mods = a.get("modifiers") or []
+    # A modifier is "top" if it has the best tier this item level allows, or tier 1-2
+    top = [m for m in mods if m.get("tier") and (m["tier"] <= 2 or m["tier"] == m.get("bestTier"))]
+    weak = sorted((m for m in mods if m.get("tier") and m.get("bestTier")),
+                  key=lambda m: -(m["tier"] - m["bestTier"]))
+    weakest = weak[0] if weak and weak[0]["tier"] > weak[0]["bestTier"] else None
+    open_slots = (a.get("openPrefixes") or 0) + (a.get("openSuffixes") or 0)
+    crafts = [o for o in a.get("craftOptions") or [] if o["dpsPercent"] > 0 or o["ehpPercent"] > 0]
+    use = dps >= 1 or ehp >= 1
+    craft = bool(a.get("craftable")) and (open_slots > 0 and bool(crafts) or weakest is not None)
+    sell = len(top) >= 2 and not use
+    # Ready-made sentences: the model otherwise tends to skip crafting and selling
+    if not a.get("craftable"):
+        craft_text = "Crafting: not possible (" + ("corrupted" if a.get("corrupted") else "sanctified" if a.get("sanctified") else "not rare or magic") + ")."
+    elif open_slots and crafts:
+        c0 = crafts[0]
+        craft_text = (f"Crafting: {a.get('openPrefixes')} free prefix, {a.get('openSuffixes')} free suffix; best addition "
+                      f"'{' / '.join(c0['lines'])}' ({c0['type']}) would add {c0['dpsPercent']:+.1f} % damage, {c0['ehpPercent']:+.1f} % EHP.")
+    elif weakest:
+        craft_text = (f"Crafting: no free slot; weakest modifier '{' / '.join(weakest['lines'])}' is tier {weakest['tier']} "
+                      f"(tier {weakest['bestTier']} possible) and could be replaced.")
+    else:
+        craft_text = "Crafting: little to gain (no free slot, modifiers already at their best tier)."
+    sell_text = (f"Selling: {len(top)} top-tier modifiers; " + ("worth checking the price on the trade site." if sell else
+                 "better used than sold." if use else "probably worth little (estimate)."))
+    return {
+        "summary": f"Use: {'yes' if use else 'no gain for this build'}. {craft_text} {sell_text}",
+        "rarity": a.get("rarity"), "item_level": a.get("ilvl"), "slot": a.get("slot"),
+        "corrupted": a.get("corrupted"), "sanctified": a.get("sanctified"), "craftable": a.get("craftable"),
+        "modifiers": [{"text": " / ".join(m["lines"]), "type": m["type"], "tier": m.get("tier"), "tiers": m.get("tiers"),
+                       "best_tier_at_item_level": m.get("bestTier"), "source": m.get("source")} for m in mods],
+        "implicit_lines": a.get("implicitLines") or [], "unknown_lines": a.get("unknownLines") or [],
+        "prefixes": a.get("prefixes"), "suffixes": a.get("suffixes"), "limit": a.get("limit"),
+        "open_prefixes": a.get("openPrefixes"), "open_suffixes": a.get("openSuffixes"),
+        "top_tier_modifiers": len(top),
+        "weakest_modifier": ({"text": " / ".join(weakest["lines"]), "type": weakest["type"], "tier": weakest["tier"],
+                              "best_tier_at_item_level": weakest["bestTier"]} if weakest else None),
+        "best_crafts": [{"modifier": " / ".join(o["lines"]), "type": o["type"], "tier": o["tier"],
+                         "main_skill_damage_percent": o["dpsPercent"], "ehp_percent": o["ehpPercent"],
+                         **({"essences": o["essences"]} if o.get("essences") else {})} for o in crafts[:5]],
+        "verdict": {"use": use, "craft": craft, "sell_check": sell},
+        "note": "Use: the item gains at least 1 % damage or EHP for you. Craft: free modifier slots with a gain, or a "
+                "modifier below the best tier its item level allows. Sell check: at least two top-tier modifiers but no "
+                "gain for you; prices are not known to the tool, the player checks them on the trade site. "
+                "Crafting gains assume a middle roll; chances are unknown (PoB has no roll weights).",
+    }
+
+
 def condense_craft(mods: dict, r: dict) -> dict:
     """The modifiers worth crafting on a base: best tier at the item level, by damage and by defence."""
     if "error" in r:
@@ -348,6 +403,8 @@ def condense_comparison(r: dict) -> dict:
             "all_attribute_requirements_met": not missing_attr,
             "missing_attributes": missing_attr,
             "main_skill_damage_percent": m["percent"] if m else None,
+            "ehp_percent": (round((after["TotalEHP"] / before["stats"]["TotalEHP"] - 1) * 100, 1)
+                            if after.get("TotalEHP") and before["stats"].get("TotalEHP") else None),
             # Ready-made text, because models tend to swap before and after
             "main_skill_damage_summary": (f"{main}: {m['before']} -> {m['after']} DPS ({m['percent']:+.1f} %)"
                                           if m and m["percent"] is not None else None),
@@ -591,7 +648,11 @@ class Toolbox:
                     return json.dumps({"error": "No item was pasted. Ask the player to hover the item in game, press Ctrl+C and "
                                                 "paste it into this chat. A jewel can also be described by its modifiers (jewel_mods)."})
                 r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], self.named_slot(args), config=self.config)
-                return json.dumps(best_only(condense_comparison(r)), ensure_ascii=False)
+                out = condense_comparison(r)
+                if out.get("kind") != "jewel" and "error" not in out and out.get("options"):
+                    app = pob.appraise(self.pob_path, self.build_xml, self.items[nr - 1], out["options"][0]["slot"], config=self.config)
+                    out["appraisal"] = appraisal_summary(app, out)
+                return json.dumps(best_only(out), ensure_ascii=False)
             if name == "craft_mods":
                 a = {"base": str(args.get("base") or ""), "slot": str(args.get("slot") or "auto"),
                      "ilvl": int(args.get("item_level") or 82), "mods": [], "rank": True}

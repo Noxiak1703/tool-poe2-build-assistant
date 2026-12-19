@@ -98,5 +98,10 @@ def craft(pob_path: str, build_xml: str, mode: str, args: dict | None = None, co
         pob_path, "craft.lua", os.path.abspath(build_xml), mode, p, config=config))
 
 
+def appraise(pob_path: str, build_xml: str, item_text: str, slot: str = "auto", config: str | None = None) -> dict:
+    """What a pasted item has (tiers, prefixes, suffixes, free slots) and what crafting could add."""
+    return craft(pob_path, build_xml, "appraise", {"text": item_text, "slot": slot}, config=config)
+
+
 def quests(pob_path: str, build_xml: str, config: str | None = None) -> dict:
     return run(pob_path, "quests.lua", os.path.abspath(build_xml), config=config)
