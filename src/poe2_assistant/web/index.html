@@ -8,63 +8,63 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<!-- Texts with data-t* attributes are translated by i18n.js (language from config.toml). -->
 <header class="toolbar">
   <div class="title">
-    <select id="charSel" aria-label="Character"></select>
+    <select id="charSel" aria-label="Character" data-t-aria="Character"></select>
     <span class="sub" id="charSub"></span>
   </div>
   <div class="actions">
-    <button class="btn ghost" id="reloadBtn" title="Reload the build file">Reload</button>
+    <button class="btn ghost" id="reloadBtn" title="Reload the build file" data-t-title="Reload the build file" data-t="Reload">Reload</button>
   </div>
 </header>
 
-<nav class="nav" aria-label="Views">
-  <button data-v="overview"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg><span>Overview</span></button>
-  <button data-v="tree"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5.5" cy="18" r="2.2"/><circle cx="18.5" cy="18" r="2.2"/><circle cx="12" cy="12.5" r="1.6"/><path d="M12 7.2v3.7M10.8 13.6l-4 2.7M13.2 13.6l4 2.7"/></svg><span>Tree</span></button>
-  <button data-v="items"><svg viewBox="0 0 24 24"><path d="M14.5 3.5l6 6-9.5 9.5H5v-6z"/><path d="M5 19l-1.5 1.5M9 11l4 4"/></svg><span>Items</span></button>
-  <button data-v="gems"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3z"/><path d="M12 3v18M4.5 7.3l15 9.4M19.5 7.3l-15 9.4"/></svg><span>Gems</span></button>
-  <button data-v="plan"><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M3.8 6.5l1.2 1.2 2-2.4M3.8 12l1.2 1.2 2-2.4"/><circle cx="5" cy="17.5" r="1.2"/></svg><span>Plan</span></button>
-  <button data-v="chat" class="chat-tab"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></svg><span>Assistant</span></button>
+<nav class="nav" aria-label="Views" data-t-aria="Views">
+  <button data-v="overview"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg><span data-t="Overview">Overview</span></button>
+  <button data-v="tree"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5.5" cy="18" r="2.2"/><circle cx="18.5" cy="18" r="2.2"/><circle cx="12" cy="12.5" r="1.6"/><path d="M12 7.2v3.7M10.8 13.6l-4 2.7M13.2 13.6l4 2.7"/></svg><span data-t="Tree">Tree</span></button>
+  <button data-v="items"><svg viewBox="0 0 24 24"><path d="M14.5 3.5l6 6-9.5 9.5H5v-6z"/><path d="M5 19l-1.5 1.5M9 11l4 4"/></svg><span data-t="Items">Items</span></button>
+  <button data-v="gems"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3z"/><path d="M12 3v18M4.5 7.3l15 9.4M19.5 7.3l-15 9.4"/></svg><span data-t="Gems">Gems</span></button>
+  <button data-v="plan"><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M3.8 6.5l1.2 1.2 2-2.4M3.8 12l1.2 1.2 2-2.4"/><circle cx="5" cy="17.5" r="1.2"/></svg><span data-t="Plan">Plan</span></button>
+  <button data-v="chat" class="chat-tab"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></svg><span data-t="Assistant">Assistant</span></button>
 </nav>
 
-<main class="view" id="view-overview" data-title="Overview"></main>
+<main class="view" id="view-overview"></main>
 
-<main class="view tree-view" id="view-tree" data-title="Tree">
+<main class="view tree-view" id="view-tree">
   <div class="canvas-wrap">
-    <canvas id="treeCv" aria-label="Passive tree"></canvas>
+    <canvas id="treeCv" aria-label="Passive tree" data-t-aria="Passive tree"></canvas>
     <div class="overlay tl">
-      <div class="seg" role="group" aria-label="Suggestions">
-        <button data-focus="damage" class="on">Damage</button><button data-focus="defence">Defence</button><button data-focus="none">Off</button>
+      <div class="seg" role="group" aria-label="Suggestions" data-t-aria="Suggestions">
+        <button data-focus="damage" class="on" data-t="Damage">Damage</button><button data-focus="defence" data-t="Defence">Defence</button><button data-focus="none" data-t="Off">Off</button>
       </div>
-      <select id="ptsSel" aria-label="Points per suggestion">
-        <option value="2">up to 2 points</option><option value="4" selected>up to 4 points</option><option value="6">up to 6 points</option>
-      </select>
+      <select id="ptsSel" aria-label="Points per suggestion" data-t-aria="Points per suggestion"></select>
     </div>
     <div class="overlay tr">
-      <button class="btn icon" id="tFit" title="Show your allocated passives">Fit</button>
-      <button class="btn icon" id="tAsc" title="Show the ascendancy">Asc</button>
-      <button class="btn icon" id="tIn" aria-label="Zoom in">+</button>
-      <button class="btn icon" id="tOut" aria-label="Zoom out">−</button>
+      <button class="btn icon" id="tFit" title="Show your allocated passives" data-t-title="Show your allocated passives" data-t="Fit">Fit</button>
+      <button class="btn icon" id="tAsc" title="Show the ascendancy" data-t-title="Show the ascendancy" data-t="Asc">Asc</button>
+      <button class="btn icon" id="tIn" aria-label="Zoom in" data-t-aria="Zoom in">+</button>
+      <button class="btn icon" id="tOut" aria-label="Zoom out" data-t-aria="Zoom out">−</button>
     </div>
-    <div class="legend"><span><i class="lg-a"></i>Allocated</span><span><i class="lg-p"></i>Suggested path</span><span><i class="lg-s"></i>Selected</span></div>
+    <div class="legend"><span><i class="lg-a"></i><span data-t="Allocated">Allocated</span></span><span><i class="lg-p"></i><span data-t="Suggested path">Suggested path</span></span><span><i class="lg-s"></i><span data-t="Selected">Selected</span></span></div>
   </div>
   <aside class="inspector" id="treeSide"></aside>
 </main>
 
-<main class="view" id="view-items" data-title="Items"></main>
-<main class="view" id="view-gems" data-title="Gems"></main>
-<main class="view" id="view-plan" data-title="Plan"></main>
+<main class="view" id="view-items"></main>
+<main class="view" id="view-gems"></main>
+<main class="view" id="view-plan"></main>
 
-<aside class="chat" id="chat" aria-label="Assistant">
-  <div class="chat-head"><b>Assistant</b><span class="sub" id="chatModel"></span><button class="btn ghost small" id="chatReset">New conversation</button></div>
+<aside class="chat" id="chat" aria-label="Assistant" data-t-aria="Assistant">
+  <div class="chat-head"><b data-t="Assistant">Assistant</b><span class="sub" id="chatModel"></span><button class="btn ghost small" id="chatReset" data-t="New conversation">New conversation</button></div>
   <div class="chat-log" id="chatLog" aria-live="polite"></div>
   <form class="chat-input" id="chatForm">
-    <textarea id="chatText" rows="2" placeholder="Ask about your build or paste an item (Ctrl+C in game)"></textarea>
-    <button class="btn primary" id="chatSend">Send</button>
+    <textarea id="chatText" rows="2" placeholder="Ask about your build or paste an item (Ctrl+C in game)" data-t-placeholder="Ask about your build or paste an item (Ctrl+C in game)"></textarea>
+    <button class="btn primary" id="chatSend" data-t="Send">Send</button>
   </form>
 </aside>
 
 <footer class="status" id="status"></footer>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

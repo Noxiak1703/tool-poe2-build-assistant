@@ -20,7 +20,7 @@ const STAT_NAMES = {
   LifeRegenRecovery: "Life regeneration /s", ManaRegenRecovery: "Mana regeneration /s",
   LifeLeechGainRate: "Life leech /s", ManaLeechGainRate: "Mana leech /s", MovementSpeed: "Movement speed %",
 };
-const statName = (k) => STAT_NAMES[k] || k;
+const statName = (k) => t(STAT_NAMES[k] || k);
 const statTone = (k, diff) => sign(/^Req/.test(k) ? -diff : diff);
 
 async function call(path, body) {
@@ -28,7 +28,7 @@ async function call(path, body) {
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   let r, j;
   try { r = await fetch(path, opt); j = await r.json(); }
-  catch { throw new Error("The assistant server is not reachable. Start it with: poe2-assistant --serve"); }
+  catch { throw new Error(t("The assistant server is not reachable. Start it with: poe2-assistant --serve")); }
   if (!r.ok || j.error) throw new Error(j.error || r.statusText);
   return j;
 }
@@ -48,18 +48,18 @@ function setBusy(key, on) { on ? S.busy.add(key) : S.busy.delete(key); renderSta
 /* ---------- Status bar ---------- */
 function renderStatus() {
   const busy = [...S.busy];
-  const state = busy.length ? `<span class="dot busy"></span>${esc(busy[busy.length - 1])}…` :
-    S.error ? `<span class="dot danger"></span><span class="err">${esc(S.error)}</span>` : `<span class="dot ok"></span>Ready`;
+  const state = busy.length ? `<span class="dot busy"></span>${esc(t(busy[busy.length - 1]))}…` :
+    S.error ? `<span class="dot danger"></span><span class="err">${esc(S.error)}</span>` : `<span class="dot ok"></span>${t("Ready")}`;
   let html = `<div class="grp state">${state}</div>`;
   const o = S.ov;
   if (o && !o.error) {
     const s = o.stats || {};
     const res = ["Fire", "Cold", "Lightning"].map((k) => {
       const miss = s[`Missing${k}Resist`] || 0;
-      return `<span class="dot ${miss > 0 ? "warn" : "ok"}" title="${k}"></span><span class="v">${fmt(s[k + "Resist"])}</span>`;
+      return `<span class="dot ${miss > 0 ? "warn" : "ok"}" title="${t(k)}"></span><span class="v">${fmt(s[k + "Resist"])}</span>`;
     }).join(" ");
     html = `<div class="grp"><span class="k">${esc(o.main_damage_skill || "DPS")}</span><span class="v big">${fmt(o.main_damage_skill_dps)}</span></div>` +
-      `<div class="grp"><span class="k">Life</span><span class="v">${fmt(s.Life)}</span></div>` +
+      `<div class="grp"><span class="k">${t("Life")}</span><span class="v">${fmt(s.Life)}</span></div>` +
       `<div class="grp opt"><span class="k">EHP</span><span class="v">${fmt(s.TotalEHP)}</span></div>` +
       `<div class="grp opt"><span class="k">Res</span>${res}</div>` +
       `<div class="grp push state">${state}</div>`;
@@ -98,45 +98,51 @@ function bar(name, v, max, tone, cap, txt) {
 }
 function renderOverview() {
   const el = $("view-overview"), o = S.ov;
-  if (!o) { el.innerHTML = `<div class="msg">Loading the build…</div>`; return; }
+  if (!o) { el.innerHTML = `<div class="msg">${t("Loading the build…")}</div>`; return; }
   if (o.error) { el.innerHTML = `<div class="msg err">${esc(o.error)}</div>`; return; }
   const s = o.stats || {}, w = o.weak_spots || {};
   const skills = Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps);
   const resRow = (k) => {
     const v = s[k + "Resist"], miss = s[`Missing${k}Resist`] || 0, max = v + miss;
-    return bar(k, Math.max(0, v), 90, k === "Chaos" ? (v > 0 ? "ok" : "") : miss > 0 ? (miss > 5 ? "danger" : "warn") : "ok", max, `${fmt(v)}<small>/ ${fmt(max)}</small>`);
+    return bar(t(k), Math.max(0, v), 90, k === "Chaos" ? (v > 0 ? "ok" : "") : miss > 0 ? (miss > 5 ? "danger" : "warn") : "ok", max, `${fmt(v)}<small>/ ${fmt(max)}</small>`);
   };
   const attr = ["Str", "Dex", "Int"].map((a) => {
     const short = (s["Req" + a] || 0) > (s[a] || 0);
-    return `<div class="kv"><div class="k">${a}</div><div class="v ${short ? "neg" : ""}">${fmt(s[a])}<small>needs ${fmt(s["Req" + a])}</small></div></div>`;
+    return `<div class="kv"><div class="k">${t(STAT_NAMES[a])}</div><div class="v ${short ? "neg" : ""}">${fmt(s[a])}<small>${t("needs {n}", { n: fmt(s["Req" + a]) })}</small></div></div>`;
   }).join("");
+  // Facts built from the numbers, so they can be shown in the interface language
   const facts = [];
-  (w.elemental_resistances_below_max || []).forEach((t) => facts.push(["warn", `Resistance below max: ${t}`]));
-  Object.entries(w.missing_attributes || {}).forEach(([a, n]) => facts.push(["danger", `${a} is ${fmt(n)} short: some items or gems are inactive`]));
-  (w.empty_slots || []).forEach((t) => facts.push(["danger", `Empty slot: ${t}`]));
-  (w.weapons_and_armour_with_lowest_base_level || []).slice(0, 3).forEach((t) => facts.push(["", `Old base: ${t}`]));
-  facts.push(["", `Chaos resistance ${w.chaos_resistance || "–"}`]);
+  ["Fire", "Cold", "Lightning"].forEach((k) => {
+    const miss = s[`Missing${k}Resist`] || 0;
+    if (miss > 0) facts.push([miss > 5 ? "danger" : "warn", t("{res} resistance {v} %, {n} below max", { res: t(k), v: fmt(s[k + "Resist"]), n: fmt(miss) })]);
+  });
+  Object.entries(w.missing_attributes || {}).forEach(([a, n]) => facts.push(["danger", t("{attr} is {n} short: some items or gems are inactive", { attr: t(STAT_NAMES[a]), n: fmt(n) })]));
+  (w.empty_slots || []).forEach((x) => facts.push(["danger", t("Empty slot: {slot}", { slot: t(x) })]));
+  (o.equipment || []).filter((e) => /^(Weapon|Helmet|Body|Gloves|Boots)/.test(e.slot) && e.item.baseLevel != null && o.level - e.item.baseLevel >= 20)
+    .sort((a, b) => a.item.baseLevel - b.item.baseLevel).slice(0, 3)
+    .forEach((e) => facts.push(["", t("Old base: {slot} – {item}, base level {lvl}", { slot: t(e.slot), item: e.item.name, lvl: e.item.baseLevel })]));
+  facts.push(["", t("Chaos resistance {v} % of {max} %", { v: fmt(s.ChaosResist), max: fmt((s.ChaosResist || 0) + (s.MissingChaosResist || 0)) })]);
   const eq = (o.equipment || []).filter((e) => !/^(Flask|Charm)/.test(e.slot));
-  el.innerHTML = `<div class="page-head"><h1>Overview</h1><span class="sub">${esc(o.class)}${o.ascendancy ? " · " + esc(o.ascendancy) : ""} · level ${o.level}</span></div>` +
+  el.innerHTML = `<div class="page-head"><h1>${t("Overview")}</h1><span class="sub">${esc(t(o.class))}${o.ascendancy ? " · " + esc(o.ascendancy) : ""} · ${t("level {n}", { n: o.level })}</span></div>` +
     `<div class="grid">` +
-    `<section class="panel hero"><div class="skill">${esc(o.main_damage_skill || "No damage skill")}</div>` +
+    `<section class="panel hero"><div class="skill">${esc(o.main_damage_skill || t("No damage skill"))}</div>` +
       `<div class="value">${fmt(o.main_damage_skill_dps)}<small>DPS</small></div>` +
       `<div class="rows">${skills.filter(([n]) => n !== o.main_damage_skill).map(([n, d]) =>
         `<div class="row"><span class="n">${esc(n)}</span><span class="v">${fmt(d.dps)}</span></div>`).join("")}</div>` +
-      (o.skill_selected_in_pob_deals_no_damage ? `<div class="note">The skill selected in PoB (${esc(o.skill_selected_in_pob_deals_no_damage)}) deals no damage, so the strongest damage skill is shown.</div>` : "") +
+      (o.skill_selected_in_pob_deals_no_damage ? `<div class="note">${esc(t("The skill selected in PoB ({skill}) deals no damage, so the strongest damage skill is shown.", { skill: o.skill_selected_in_pob_deals_no_damage }))}</div>` : "") +
     `</section>` +
-    `<section class="panel"><h2>Defence</h2><div class="kvs">` +
+    `<section class="panel"><h2>${t("Defence")}</h2><div class="kvs">` +
       [["Life", s.Life], ["Energy shield", s.EnergyShield], ["Mana", s.Mana], ["EHP", s.TotalEHP], ["Evasion", s.Evasion], ["Armour", s.Armour],
        ["Spirit free", s.SpiritUnreserved], ["Move speed", s.MovementSpeed, "%"], ["Life leech /s", s.LifeLeechGainRate]]
-        .map(([k, v, u]) => `<div class="kv"><div class="k">${k}</div><div class="v">${u ? pct(v) : fmt(v)}</div></div>`).join("") +
+        .map(([k, v, u]) => `<div class="kv"><div class="k">${t(k)}</div><div class="v">${u ? pct(v) : fmt(v)}</div></div>`).join("") +
     `</div></section>` +
-    `<section class="panel"><h2>Resistances</h2>${["Fire", "Cold", "Lightning", "Chaos"].map(resRow).join("")}` +
-      `<h2 style="margin-top:14px">Attributes</h2><div class="kvs">${attr}</div></section>` +
-    `<section class="panel"><h2>Worth a look</h2><div class="facts">${facts.map(([t, x]) =>
+    `<section class="panel"><h2>${t("Resistances")}</h2>${["Fire", "Cold", "Lightning", "Chaos"].map(resRow).join("")}` +
+      `<h2 style="margin-top:14px">${t("Attributes")}</h2><div class="kvs">${attr}</div></section>` +
+    `<section class="panel"><h2>${t("Worth a look")}</h2><div class="facts">${facts.map(([t, x]) =>
       `<div class="fact"><span class="dot ${t}"></span><span>${esc(x)}</span></div>`).join("")}</div></section>` +
-    `<section class="panel"><h2>Equipment</h2><table class="t"><tr><th>Slot</th><th>Item</th><th class="v">Base lvl</th></tr>` +
+    `<section class="panel"><h2>${t("Equipment")}</h2><table class="t"><tr><th>${t("Slot")}</th><th>${t("Item")}</th><th class="v">${t("Base lvl")}</th></tr>` +
       // Base level only where the base sets damage or defences; for jewellery and belts the implicit matters
-      eq.map((e) => `<tr><td class="muted">${esc(e.slot)}</td><td>${esc(e.item.name)}</td>` +
+      eq.map((e) => `<tr><td class="muted">${esc(t(e.slot))}</td><td>${esc(e.item.name)}</td>` +
         `<td class="v">${/^(Weapon|Helmet|Body|Gloves|Boots)/.test(e.slot) ? fmt(e.item.baseLevel) : ""}</td></tr>`).join("") +
     `</table></section></div>`;
 }
@@ -146,35 +152,35 @@ const SLOTS = ["auto", "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves"
 function renderItems() {
   const el = $("view-items");
   if (!el.dataset.ready) {
-    el.innerHTML = `<div class="page-head"><h1>Compare an item</h1><span class="sub">Hover the item in game, press Ctrl+C, paste it here.</span></div>` +
+    el.innerHTML = `<div class="page-head"><h1>${t("Compare an item")}</h1><span class="sub">${t("Hover the item in game, press Ctrl+C, paste it here.")}</span></div>` +
       `<div class="grid"><section class="panel span2"><div class="form">` +
       `<textarea id="itemText" placeholder="Item Class: Daggers&#10;Rarity: Rare&#10;…"></textarea>` +
-      `<div class="line"><label>Slot <select id="itemSlot">${SLOTS.map((s) => `<option value="${s}">${s === "auto" ? "Automatic" : s}</option>`).join("")}</select></label>` +
-      `<button class="btn primary" id="itemGo" style="align-self:end">Compare</button></div></div></section></div><div id="itemResult"></div>`;
+      `<div class="line"><label>${t("Slot")} <select id="itemSlot">${SLOTS.map((s) => `<option value="${s}">${s === "auto" ? t("Automatic") : t(s)}</option>`).join("")}</select></label>` +
+      `<button class="btn primary" id="itemGo" style="align-self:end">${t("Compare")}</button></div></div></section></div><div id="itemResult"></div>`;
     el.dataset.ready = "1";
     $("itemGo").onclick = compareItem;
   }
   const r = $("itemResult");
-  if (S.cmpBusy) { r.innerHTML = `<div class="busy-line"><span class="dot busy"></span>Calculating in Path of Building…</div>`; return; }
+  if (S.cmpBusy) { r.innerHTML = `<div class="busy-line"><span class="dot busy"></span>${t("Calculating in Path of Building…")}</div>`; return; }
   if (!S.cmp) { r.innerHTML = ""; return; }
   if (S.cmp.error) { r.innerHTML = `<div class="panel err" style="margin-top:14px">${esc(S.cmp.error)}</div>`; return; }
   const c = S.cmp;
-  r.innerHTML = `<div class="page-head" style="margin-top:22px"><h1>${esc(c.item?.name)}</h1><span class="sub">compared on ${esc(c.main_skill)}</span></div>` +
-    (c.lines_not_calculated?.length ? `<div class="warnbox">PoB does not understand these lines, they are missing from the numbers: ${c.lines_not_calculated.map(esc).join("; ")}</div>` : "") +
-    `<div class="grid">` + c.options.map((o, i) => o.error ? `<section class="panel err">${esc(o.slot)}: ${esc(o.error)}</section>` :
-      `<section class="panel"><h2>${i === 0 && c.options.length > 1 ? "Best: " : ""}${esc(o.slot)}<span class="sub">replaces ${esc(o.replaces?.name || o.replaces)}</span></h2>` +
+  r.innerHTML = `<div class="page-head" style="margin-top:22px"><h1>${esc(c.item?.name)}</h1><span class="sub">${esc(t("compared on {skill}", { skill: c.main_skill }))}</span></div>` +
+    (c.lines_not_calculated?.length ? `<div class="warnbox">${esc(t("PoB does not understand these lines, they are missing from the numbers: {lines}", { lines: c.lines_not_calculated.join("; ") }))}</div>` : "") +
+    `<div class="grid">` + c.options.map((o, i) => o.error ? `<section class="panel err">${esc(t(o.slot))}: ${esc(o.error)}</section>` :
+      `<section class="panel"><h2>${i === 0 && c.options.length > 1 ? t("Best: ") : ""}${esc(t(o.slot))}<span class="sub">${esc(t("replaces {item}", { item: o.replaces?.name || t(o.replaces) }))}</span></h2>` +
       `<div class="hero"><div class="value ${sign(o.main_skill_damage_percent)}" style="font-size:40px">${pct(o.main_skill_damage_percent)}<small>${esc(c.main_skill)} DPS</small></div></div>` +
       `<div class="facts">` +
-        `<div class="fact"><span class="dot ${o.all_attribute_requirements_met ? "ok" : "danger"}"></span>${o.all_attribute_requirements_met ? "Attribute requirements met" :
-          "Missing attributes: " + Object.entries(o.missing_attributes).map(([a, n]) => `${a} ${fmt(n)}`).join(", ")}</div>` +
+        `<div class="fact"><span class="dot ${o.all_attribute_requirements_met ? "ok" : "danger"}"></span>${o.all_attribute_requirements_met ? t("Attribute requirements met") :
+          t("Missing attributes: {list}", { list: Object.entries(o.missing_attributes).map(([a, n]) => `${t(STAT_NAMES[a])} ${fmt(n)}`).join(", ") })}</div>` +
         `<div class="fact"><span class="dot ${o.resistances_below_max_after.length ? "warn" : "ok"}"></span>${o.resistances_below_max_after.length ?
-          "Below max afterwards: " + o.resistances_below_max_after.map(esc).join(", ") : "All resistances at max"}</div></div>` +
-      `<table class="t" style="margin-top:10px"><tr><th>Resistance</th><th class="v">Before</th><th class="v">After</th></tr>` +
-        Object.entries(o.resistances).map(([k, v]) => `<tr><td>${k}</td><td class="v">${fmt(v.before)}</td><td class="v ${v.after !== v.before ? sign(v.after - v.before) : ""}">${fmt(v.after)}</td></tr>`).join("") + `</table>` +
-      (Object.keys(o.other_stats_changed).length ? `<table class="t" style="margin-top:10px"><tr><th>Other changes</th><th class="v">Before → after</th><th class="v">Change</th></tr>` +
+          esc(t("Below max afterwards: {list}", { list: o.resistances_below_max_after.join(", ") })) : t("All resistances at max")}</div></div>` +
+      `<table class="t" style="margin-top:10px"><tr><th>${t("Resistance")}</th><th class="v">${t("Before")}</th><th class="v">${t("After")}</th></tr>` +
+        Object.entries(o.resistances).map(([k, v]) => `<tr><td>${t(k)}</td><td class="v">${fmt(v.before)}</td><td class="v ${v.after !== v.before ? sign(v.after - v.before) : ""}">${fmt(v.after)}</td></tr>`).join("") + `</table>` +
+      (Object.keys(o.other_stats_changed).length ? `<table class="t" style="margin-top:10px"><tr><th>${t("Other changes")}</th><th class="v">${t("Before → after")}</th><th class="v">${t("Change")}</th></tr>` +
         Object.entries(o.other_stats_changed).map(([k, v]) => `<tr><td>${esc(statName(k))}</td><td class="v">${fmt(v.before, v.before % 1 ? 1 : 0)} → ${fmt(v.after, v.after % 1 ? 1 : 0)}</td>` +
           `<td class="v ${statTone(k, v.diff)}">${v.diff > 0 ? "+" : ""}${fmt(v.diff, Math.abs(v.diff) < 10 ? 1 : 0)}</td></tr>`).join("") + `</table>` : "") +
-      `<details class="note"><summary>Damage of all skills</summary><table class="t">` +
+      `<details class="note"><summary>${t("Damage of all skills")}</summary><table class="t">` +
         Object.entries(o.damage).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="v">${fmt(v.before)} → ${fmt(v.after)}</td><td class="v ${sign(v.percent)}">${pct(v.percent)}</td></tr>`).join("") +
       `</table></details></section>`).join("") + `</div>`;
 }
@@ -190,39 +196,39 @@ async function compareItem() {
 /* ---------- Gems ---------- */
 // Supports with a usage condition: PoB counts their bonus as if always active
 const usageNote = (x) => x.usageCondition
-  ? `<br><span style="color:var(--warn)">PoB counts this bonus as if always active. In game: ${esc(x.usageCondition)}</span>` : "";
+  ? `<br><span style="color:var(--warn)">${esc(t("PoB counts this bonus as if always active. In game: {text}", { text: x.usageCondition }))}</span>` : "";
 
 function renderGems() {
   const el = $("view-gems"), o = S.ov;
   const names = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
   const cur = $("gemSkill")?.value || o?.main_damage_skill || names[0] || "";
-  let html = `<div class="page-head"><h1>Support gems</h1><span class="sub">Rated by the skill's damage in Path of Building.</span></div>` +
+  let html = `<div class="page-head"><h1>${t("Support gems")}</h1><span class="sub">${t("Rated by the skill's damage in Path of Building.")}</span></div>` +
     `<div class="panel" style="margin-bottom:14px"><div class="form"><div class="line">` +
-    `<label>Skill <select id="gemSkill">${names.map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` +
-    `<button class="btn primary" id="gemGo" style="align-self:end" ${S.gemsBusy ? "disabled" : ""}>Calculate</button>` +
-    `<span class="sub" style="align-self:end;padding-bottom:8px">Takes about half a minute.</span></div></div></div>`;
+    `<label>${t("Skill")} <select id="gemSkill">${names.map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` +
+    `<button class="btn primary" id="gemGo" style="align-self:end" ${S.gemsBusy ? "disabled" : ""}>${t("Calculate")}</button>` +
+    `<span class="sub" style="align-self:end;padding-bottom:8px">${t("Takes about half a minute.")}</span></div></div></div>`;
   const g = S.gems;
-  if (S.gemsBusy) html += `<div class="busy-line"><span class="dot busy"></span>Trying every compatible support in Path of Building…</div>`;
+  if (S.gemsBusy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Trying every compatible support in Path of Building…")}</div>`;
   else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>`;
   else if (g) {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
     html += `<div class="grid">` +
-      `<section class="panel"><h2>Current supports<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
-        (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">of the damage is lost without it</span></div>`).join("") + `</div></section>` +
-      `<section class="panel"><h2>Best swaps</h2><div class="rows">` +
-        (swaps.length ? swaps.map((x) => `<div class="row"><span class="n">${esc(x.add)} <span class="muted">for ${esc(x.remove)}</span></span>` +
-          `<span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? "up to " : ""}${pct(x.dpsPercent)}</span><span class="d">tier ${x.tier}${usageNote(x)}</span></div>`).join("")
-          : `<div class="empty">No swap gains damage.</div>`) + `</div></section>` +
-      `<section class="panel"><h2>Add if you have a free socket</h2><div class="rows">` +
-        (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? "up to " : ""}${pct(x.dpsPercentIfAdded)}</span>` +
-          `<span class="d">tier ${x.tier}${x.replacesSameFamily ? ` · same family as ${esc(x.replacesSameFamily)}` : ""}${x.usedInOtherSkills ? ` · used in ${x.usedInOtherSkills.map(esc).join(", ")}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
-      ((g.config || []).length ? `<section class="panel"><h2>PoB calculates with these settings</h2><div class="note" style="margin:0 0 8px">From the build's Configuration tab. Change them in PoB if they do not match how you play.</div><div class="rows">` +
+      `<section class="panel"><h2>${t("Current supports")}<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
+        (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
+      `<section class="panel"><h2>${t("Best swaps")}</h2><div class="rows">` +
+        (swaps.length ? swaps.map((x) => `<div class="row"><span class="n">${esc(x.add)} <span class="muted">${esc(t("for {gem}", { gem: x.remove }))}</span></span>` +
+          `<span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercent)}</span><span class="d">${t("tier {n}", { n: x.tier })}${usageNote(x)}</span></div>`).join("")
+          : `<div class="empty">${t("No swap gains damage.")}</div>`) + `</div></section>` +
+      `<section class="panel"><h2>${t("Add if you have a free socket")}</h2><div class="rows">` +
+        (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercentIfAdded)}</span>` +
+          `<span class="d">${t("tier {n}", { n: x.tier })}${x.replacesSameFamily ? ` · ${esc(t("same family as {gem}", { gem: x.replacesSameFamily }))}` : ""}${x.usedInOtherSkills ? ` · ${esc(t("used in {list}", { list: x.usedInOtherSkills.join(", ") }))}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
+      ((g.config || []).length ? `<section class="panel"><h2>${t("PoB calculates with these settings")}</h2><div class="note" style="margin:0 0 8px">${t("From the build's Configuration tab. Change them in PoB if they do not match how you play.")}</div><div class="rows">` +
         g.config.map((c) => `<div class="row"><span class="n">${esc(c.label)}</span><span class="v muted" style="font-family:var(--ui)">${esc(String(c.value).split("\n")[0])}</span></div>`).join("") + `</div></section>` : "") +
-      ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>Check in game first</h2>` +
-        `<div class="warnbox">These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.</div><div class="rows">` +
+      ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>${t("Check in game first")}</h2>` +
+        `<div class="warnbox">${t("These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.")}</div><div class="rows">` +
         g.unverifiedAvailability.map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v muted">${pct(x.dpsPercentIfAdded)}</span></div>`).join("") + `</div></section>` : "") +
       `</div>`;
-  } else html += `<div class="empty">Pick a skill and press Calculate.</div>`;
+  } else html += `<div class="empty">${t("Pick a skill and press Calculate.")}</div>`;
   el.innerHTML = html;
   $("gemGo").onclick = loadGems;
 }
@@ -248,33 +254,33 @@ async function planOp(op, args) {
 function planEntry(e, i, done) {
   const p = e.progress;
   const prog = p && !p.error ? `<div class="progress"><span class="track"><span class="fill ${p.reached ? "ok" : ""}" style="width:${Math.max(0, Math.min(100, (p.current / p.target) * 100))}%"></span></span>` +
-    `<span>${esc(e.stat)} ${fmt(p.current)} of ${fmt(p.target)}${p.reached ? " · reached" : ""}</span></div>` : "";
-  const meta = [e.gain && `Gain: <b>${esc(e.gain)}</b>`, e.reason && esc(e.reason)].filter(Boolean).join(" · ");
+    `<span>${esc(t("{stat} {cur} of {target}", { stat: statName(e.stat), cur: fmt(p.current), target: fmt(p.target) }))}${p.reached ? t(" · reached") : ""}</span></div>` : "";
+  const meta = [e.gain && `${t("Gain: ")}<b>${esc(e.gain)}</b>`, e.reason && esc(e.reason)].filter(Boolean).join(" · ");
   return `<div class="plan-entry"><span class="no">${done ? "" : i + 1}</span>` +
-    `<div class="tt">${esc(e.title)}${e.slot ? `<span class="sub">${esc(e.slot)}</span>` : ""}</div>` +
-    `<div class="acts">${done ? `<button class="btn small" data-op="open" data-id="${e.id}">Reopen</button>` :
-      `<button class="btn small" data-op="up" data-id="${e.id}" title="Move up" ${i === 0 ? "disabled" : ""}>↑</button>` +
-      `<button class="btn small" data-op="down" data-id="${e.id}" title="Move down">↓</button>` +
-      `<button class="btn small" data-op="done" data-id="${e.id}">Done</button>`}` +
-      `<button class="btn small ghost danger-text" data-op="remove" data-id="${e.id}" title="Delete">Delete</button></div>` +
+    `<div class="tt">${esc(e.title)}${e.slot ? `<span class="sub">${esc(t(e.slot))}</span>` : ""}</div>` +
+    `<div class="acts">${done ? `<button class="btn small" data-op="open" data-id="${e.id}">${t("Reopen")}</button>` :
+      `<button class="btn small" data-op="up" data-id="${e.id}" title="${t("Move up")}" ${i === 0 ? "disabled" : ""}>↑</button>` +
+      `<button class="btn small" data-op="down" data-id="${e.id}" title="${t("Move down")}">↓</button>` +
+      `<button class="btn small" data-op="done" data-id="${e.id}">${t("Done")}</button>`}` +
+      `<button class="btn small ghost danger-text" data-op="remove" data-id="${e.id}" title="${t("Delete")}">${t("Delete")}</button></div>` +
     (meta ? `<div class="meta">${meta}</div>` : "") + prog +
-    ((e.search_hints || []).length ? `<details><summary>Search hints (${e.search_hints.length})</summary><ul>${e.search_hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></details>` : "") +
+    ((e.search_hints || []).length ? `<details><summary>${t("Search hints ({n})", { n: e.search_hints.length })}</summary><ul>${e.search_hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></details>` : "") +
     `</div>`;
 }
 function renderPlan() {
   const el = $("view-plan"), p = S.plan;
-  if (!p) { el.innerHTML = `<div class="msg">Loading the plan…</div>`; return; }
+  if (!p) { el.innerHTML = `<div class="msg">${t("Loading the plan…")}</div>`; return; }
   if (p.error) { el.innerHTML = `<div class="msg err">${esc(p.error)}</div>`; return; }
-  el.innerHTML = `<div class="page-head"><h1>Upgrade plan</h1><span class="sub">${p.open.length} open · targets are checked against the current build</span></div>` +
+  el.innerHTML = `<div class="page-head"><h1>${t("Upgrade plan")}</h1><span class="sub">${t("{n} open · targets are checked against the current build", { n: p.open.length })}</span></div>` +
     `<section class="panel">${p.open.length ? p.open.map((e, i) => planEntry(e, i, false)).join("") :
-      `<div class="empty">No plan yet. Ask the assistant to compare items or passives, then tell it what to add, or add an entry below.</div>`}</section>` +
-    `<details class="panel" style="margin-top:14px"><summary style="cursor:pointer">Add an entry</summary><div class="form" style="margin-top:12px">` +
-      `<div class="line"><label style="flex:2 1 220px">Title <input type="text" id="pTitle"></label>` +
-      `<label style="flex:1 1 140px">Slot <select id="pSlot"><option value="">–</option>${SLOTS.slice(1).map((s) => `<option>${s}</option>`).join("")}</select></label></div>` +
-      `<div class="line"><label style="flex:1 1 220px">Gain <input type="text" id="pGain" placeholder="e.g. +14 % DPS (from a comparison)"></label>` +
-      `<label style="flex:1 1 220px">Why <input type="text" id="pReason"></label></div>` +
-      `<div class="line"><button class="btn primary" id="pAdd">Add to plan</button></div></div></details>` +
-    (p.done.length ? `<details class="panel done-list" style="margin-top:14px"><summary style="cursor:pointer">Done (${p.done.length})</summary>${p.done.map((e) => planEntry(e, 0, true)).join("")}</details>` : "");
+      `<div class="empty">${t("No plan yet. Ask the assistant to compare items or passives, then tell it what to add, or add an entry below.")}</div>`}</section>` +
+    `<details class="panel" style="margin-top:14px"><summary style="cursor:pointer">${t("Add an entry")}</summary><div class="form" style="margin-top:12px">` +
+      `<div class="line"><label style="flex:2 1 220px">${t("Title")} <input type="text" id="pTitle"></label>` +
+      `<label style="flex:1 1 140px">${t("Slot")} <select id="pSlot"><option value="">–</option>${SLOTS.slice(1).map((s) => `<option value="${s}">${t(s)}</option>`).join("")}</select></label></div>` +
+      `<div class="line"><label style="flex:1 1 220px">${t("Gain")} <input type="text" id="pGain" placeholder="${t("e.g. +14 % DPS (from a comparison)")}"></label>` +
+      `<label style="flex:1 1 220px">${t("Why")} <input type="text" id="pReason"></label></div>` +
+      `<div class="line"><button class="btn primary" id="pAdd">${t("Add to plan")}</button></div></div></details>` +
+    (p.done.length ? `<details class="panel done-list" style="margin-top:14px"><summary style="cursor:pointer">${t("Done ({n})", { n: p.done.length })}</summary>${p.done.map((e) => planEntry(e, 0, true)).join("")}</details>` : "");
   $("pAdd").onclick = () => {
     const title = $("pTitle").value.trim();
     if (!title) { $("pTitle").focus(); return; }
@@ -289,7 +295,7 @@ function renderPlan() {
     if (op === "down") planOp("update_plan_entry", { id, position: idx + 2 });
     if (op === "remove") {
       const e = [...p.open, ...p.done].find((x) => x.id === id);
-      if (confirm(`Delete “${e?.title}” from the plan? This cannot be undone.`)) planOp("remove_plan_entry", { id });
+      if (confirm(t("Delete “{title}” from the plan? This cannot be undone.", { title: e?.title }))) planOp("remove_plan_entry", { id });
     }
   }));
 }
@@ -306,9 +312,9 @@ function chatMsg(role, text, steps) {
   return d;
 }
 function chatHint() {
-  $("chatLog").innerHTML = `<div class="hint">Ask about your build, paste an item from the game, or start with:<br>` +
+  $("chatLog").innerHTML = `<div class="hint">${t("Ask about your build, paste an item from the game, or start with:")}<br>` +
     ["Where should I put my next 3 passive points?", "Which support gems should I change?", "What are my weak spots?", "Show my upgrade plan."]
-      .map((q) => `<button class="btn small">${esc(q)}</button>`).join("") + `</div>`;
+      .map((q) => `<button class="btn small">${esc(t(q))}</button>`).join("") + `</div>`;
   $("chatLog").querySelectorAll(".hint button").forEach((b) => (b.onclick = () => { $("chatText").value = b.textContent; sendChat(); }));
 }
 async function loadChat() {
@@ -324,7 +330,7 @@ async function sendChat() {
   if (!text || S.chatBusy) return;
   S.chatBusy = true; $("chatSend").disabled = true; t.value = "";
   chatMsg("user", text);
-  const wait = chatMsg("assistant", "Thinking…"); wait.classList.add("muted");
+  const wait = chatMsg("assistant", t("Thinking…")); wait.classList.add("muted");
   setBusy("The assistant is answering", true);
   try {
     const r = await call(api("chat"), { message: text });
@@ -565,51 +571,55 @@ document.querySelectorAll("[data-focus]").forEach((b) => {
     loadPassives();
   };
 });
+function renderPointsSelect() {
+  $("ptsSel").innerHTML = [2, 4, 6].map((n) => `<option value="${n}" ${n === S.pts ? "selected" : ""}>${t("up to {n} points", { n })}</option>`).join("");
+}
+renderPointsSelect();
 $("ptsSel").onchange = (e) => { S.pts = +e.target.value; S.sug = null; loadPassives(); };
 new ResizeObserver(() => queueDraw()).observe(cv);
 
 function renderInspector() {
   const el = $("treeSide");
   const T = S.tree;
-  if (!T) { el.innerHTML = `<div class="msg">Loading the tree…</div>`; return; }
+  if (!T) { el.innerHTML = `<div class="msg">${t("Loading the tree…")}</div>`; return; }
   if (T.error) { el.innerHTML = `<div class="msg err">${esc(T.error)}</div>`; return; }
   const ascPts = T.ascPoints ?? 0;
-  let html = `<h2>Passive tree<span class="sub num">${fmt(T.points)} points</span></h2>` +
-    `<div class="sub">${esc(T.cls)}${T.asc ? ` · ${esc(T.asc)}: ${ascPts} ascendancy points` : ""}</div>`;
+  let html = `<h2>${t("Passive tree")}<span class="sub num">${t("{n} points", { n: fmt(T.points) })}</span></h2>` +
+    `<div class="sub">${esc(t(T.cls))}${T.asc ? ` · ${esc(t("{asc}: {n} ascendancy points", { asc: T.asc, n: ascPts }))}` : ""}</div>`;
   if (S.focus !== "none") {
     const list = sugList();
-    html += `<h3>Best for ${S.focus === "defence" ? "EHP" : "damage"} per point</h3>`;
-    if (S.ps?.busy) html += `<div class="busy-line"><span class="dot busy"></span>Rating reachable nodes…</div>`;
+    html += `<h3>${t("Best for {what} per point", { what: S.focus === "defence" ? "EHP" : t("damage") })}</h3>`;
+    if (S.ps?.busy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Rating reachable nodes…")}</div>`;
     else if (S.ps?.error) html += `<div class="err">${esc(S.ps.error)}</div>`;
-    else if (!list.length) html += `<div class="empty">No reachable node improves this.</div>`;
+    else if (!list.length) html += `<div class="empty">${t("No reachable node improves this.")}</div>`;
     else html += list.map((s, i) => {
       const g = S.focus === "defence" ? s.ehpPercent : s.dpsPercent;
       return `<div class="sug ${S.sug === i ? "on" : ""}" data-i="${i}" tabindex="0"><span class="i">${i + 1}</span><span class="n">${esc(s.name)}</span>` +
-        `<span class="g">${pct(g)}</span><span class="d">${s.points} point${s.points === 1 ? "" : "s"}${s.via?.length ? " · via " + s.via.map(esc).join(", ") : ""}` +
-        `${s.attributeNodesOnPath ? ` · ${s.attributeNodesOnPath} attribute node${s.attributeNodesOnPath > 1 ? "s" : ""} (+5 of your choice, not counted)` : ""}</span></div>`;
+        `<span class="g">${pct(g)}</span><span class="d">${s.points === 1 ? t("{n} point", { n: 1 }) : t("{n} points ", { n: s.points }).trim()}${s.via?.length ? esc(t(" · via {list}", { list: s.via.join(", ") })) : ""}` +
+        `${s.attributeNodesOnPath ? t(s.attributeNodesOnPath > 1 ? " · {n} attribute nodes (+5 of your choice, not counted)" : " · {n} attribute node (+5 of your choice, not counted)", { n: s.attributeNodesOnPath }) : ""}</span></div>`;
     }).join("");
   }
   const n = S.sel != null ? byId.get(S.sel) : null;
-  html += `<h3>${n ? "Selected node" : "Tap a node to see what it does"}</h3>`;
+  html += `<h3>${n ? t("Selected node") : t("Tap a node to see what it does")}</h3>`;
   if (n) {
     const ev = S.nodeEval[`${S.char}|${n.id}`];
-    html += `<div class="node-info"><b>${esc(n.n || "Node")}</b> <span class="sub">${n.a ? "allocated" : "not allocated"}</span>` +
+    html += `<div class="node-info"><b>${esc(n.n || t("Node"))}</b> <span class="sub">${n.a ? t("allocated") : t("not allocated")}</span>` +
       `<div class="sd">${(n.sd || []).map(esc).join("<br>") || "–"}</div>`;
-    if (ev?.busy) html += `<div class="busy-line"><span class="dot busy"></span>Calculating…</div>`;
+    if (ev?.busy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Calculating…")}</div>`;
     else if (ev?.error) html += `<div class="err">${esc(ev.error)}</div>`;
     else if (ev) {
       const r = ev.node;
       html += r.allocated
-        ? `<div>Removing it frees ${r.pointsFreedIfRemoved} point${r.pointsFreedIfRemoved === 1 ? "" : "s"}: ` +
-          `DPS <b class="${sign(r.dpsPercentIfRemoved)}">${pct(r.dpsPercentIfRemoved)}</b>, EHP <b class="${sign(r.ehpPercentIfRemoved)}">${pct(r.ehpPercentIfRemoved)}</b></div>` +
-          (r.pointsFreedIfRemoved > 1 ? `<div class="note">Includes every node that is only connected through it.</div>` : "")
-        : `<div>${r.points} point${r.points === 1 ? "" : "s"} with path: DPS <b class="${sign(r.dpsPercent)}">${pct(r.dpsPercent)}</b>, ` +
-          `EHP <b class="${sign(r.ehpPercent)}">${pct(r.ehpPercent)}</b></div>`;
+        ? `<div>${t("Removing it frees {n} point(s): DPS {dps}, EHP {ehp}", { n: r.pointsFreedIfRemoved,
+            dps: `<b class="${sign(r.dpsPercentIfRemoved)}">${pct(r.dpsPercentIfRemoved)}</b>`, ehp: `<b class="${sign(r.ehpPercentIfRemoved)}">${pct(r.ehpPercentIfRemoved)}</b>` })}</div>` +
+          (r.pointsFreedIfRemoved > 1 ? `<div class="note">${t("Includes every node that is only connected through it.")}</div>` : "")
+        : `<div>${t("{n} point(s) with path: DPS {dps}, EHP {ehp}", { n: r.points,
+            dps: `<b class="${sign(r.dpsPercent)}">${pct(r.dpsPercent)}</b>`, ehp: `<b class="${sign(r.ehpPercent)}">${pct(r.ehpPercent)}</b>` })}</div>`;
     }
-    else if (n.t !== "c" && !n.asc) html += `<button class="btn" id="evalBtn">${n.a ? "What would removing it cost?" : "What would it give?"}</button>`;
+    else if (n.t !== "c" && !n.asc) html += `<button class="btn" id="evalBtn">${n.a ? t("What would removing it cost?") : t("What would it give?")}</button>`;
     html += `</div>`;
   }
-  if (S.ps?.note && S.focus !== "none") html += `<div class="note">${esc(S.ps.note)}</div>`;
+  if (S.ps?.note && S.focus !== "none") html += `<div class="note">${esc(t(S.ps.note))}</div>`;
   el.innerHTML = html;
   el.querySelectorAll(".sug").forEach((d) => {
     const pick = () => {
@@ -642,7 +652,7 @@ async function pickChar(name) {
   try { S.ov = await call(api("overview")); }
   catch (e) { S.ov = { error: e.message }; }
   setBusy("Loading the build", false);
-  $("charSub").textContent = S.ov.error ? "" : `${S.ov.ascendancy || S.ov.class}, level ${S.ov.level}`;
+  $("charSub").textContent = S.ov.error ? "" : t("{class}, level {level}", { class: S.ov.ascendancy || t(S.ov.class), level: S.ov.level });
   renderView(); renderStatus();
   if (S.view === "tree") loadTree();
   if (S.view === "plan") loadPlan();
@@ -655,7 +665,9 @@ async function init() {
   try {
     const r = await call("/api/characters");
     S.chars = r.characters;
-    $("chatModel").textContent = `${r.model} · answers in ${r.language}`;
+    setLanguage(r.language);
+    renderPointsSelect();
+    $("chatModel").textContent = t("{model} · answers in {lang}", { model: r.model, lang: LANG === "de" ? "Deutsch" : r.language });
   } catch (e) {
     S.error = e.message; renderStatus();
     $("view-overview").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; document.body.dataset.v = "overview";
@@ -663,7 +675,7 @@ async function init() {
   }
   if (!S.chars.length) {
     document.body.dataset.v = "overview";
-    $("view-overview").innerHTML = `<div class="msg">No characters yet. Create a folder under <b>characters/</b> and copy your build XML from Path of Building into it.</div>`;
+    $("view-overview").innerHTML = `<div class="msg">${esc(t("No characters yet. Create a folder under characters/ and copy your build XML from Path of Building into it."))}</div>`;
     return;
   }
   $("charSel").innerHTML = S.chars.map((c) => `<option>${esc(c)}</option>`).join("");

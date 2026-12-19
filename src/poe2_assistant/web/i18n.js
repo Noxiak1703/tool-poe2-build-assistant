@@ -1,0 +1,138 @@
+"use strict";
+/* Interface texts. English is the source; other languages map the English text to a translation.
+   The language follows config.toml ([assistant] language), so the UI speaks the same language as the answers.
+   {name} placeholders are filled in by t(text, { name: value }). */
+
+const TRANSLATIONS = {
+  de: {
+    // Frame
+    "Character": "Charakter", "Reload": "Neu laden", "Reload the build file": "Build-Datei neu laden", "Views": "Ansichten",
+    "Overview": "Übersicht", "Tree": "Baum", "Items": "Items", "Gems": "Gems", "Plan": "Plan", "Assistant": "Assistent",
+    "Ready": "Bereit", "Life": "Leben", "EHP": "EHP", "Res": "Res",
+    "The assistant server is not reachable. Start it with: poe2-assistant --serve":
+      "Der Assistent-Server ist nicht erreichbar. Starte ihn mit: poe2-assistant --serve",
+    "{class}, level {level}": "{class}, Stufe {level}",
+    // Busy states
+    "Loading the build": "Lade den Build", "Loading the passive tree": "Lade den Passivbaum",
+    "Rating reachable passives": "Bewerte erreichbare Passivpunkte", "Comparing the item": "Vergleiche das Item",
+    "Rating support gems": "Bewerte Support-Gems", "The assistant is answering": "Der Assistent antwortet",
+    // Overview
+    "Loading the build…": "Lade den Build …", "No damage skill": "Kein Schadensskill",
+    "The skill selected in PoB ({skill}) deals no damage, so the strongest damage skill is shown.":
+      "Der in PoB gewählte Skill ({skill}) macht keinen Schaden, daher steht hier der stärkste Schadensskill.",
+    "Defence": "Verteidigung", "Energy shield": "Energieschild", "Mana": "Mana", "Evasion": "Ausweichen", "Armour": "Rüstung",
+    "Spirit free": "Geist frei", "Move speed": "Lauftempo", "Life leech /s": "Lebensraub /s",
+    "Resistances": "Widerstände", "Fire": "Feuer", "Cold": "Kälte", "Lightning": "Blitz", "Chaos": "Chaos",
+    "Attributes": "Attribute", "needs {n}": "braucht {n}", "Str": "Stä", "Dex": "Ges", "Int": "Int",
+    "Worth a look": "Auffällig",
+    "{res} resistance {v} %, {n} below max": "{res}widerstand {v} %, {n} unter dem Maximum",
+    "{attr} is {n} short: some items or gems are inactive": "{attr} fehlt {n}: einige Items oder Gems sind inaktiv",
+    "Empty slot: {slot}": "Leerer Slot: {slot}",
+    "Old base: {slot} – {item}, base level {lvl}": "Alte Basis: {slot} – {item}, Basis-Level {lvl}",
+    "Chaos resistance {v} % of {max} %": "Chaoswiderstand {v} % von {max} %",
+    "Equipment": "Ausrüstung", "Slot": "Slot", "Item": "Item", "Base lvl": "Basis-Lvl",
+    "level {n}": "Stufe {n}",
+    // Items
+    "Compare an item": "Item vergleichen", "Hover the item in game, press Ctrl+C, paste it here.":
+      "Im Spiel mit der Maus über das Item, Strg+C drücken, hier einfügen.",
+    "Automatic": "Automatisch", "Compare": "Vergleichen", "Calculating in Path of Building…": "Rechne in Path of Building …",
+    "compared on {skill}": "verglichen mit {skill}",
+    "PoB does not understand these lines, they are missing from the numbers: {lines}":
+      "Diese Zeilen versteht PoB nicht, sie fehlen in den Zahlen: {lines}",
+    "Best: ": "Am besten: ", "replaces {item}": "ersetzt {item}", "Attribute requirements met": "Attribut-Anforderungen erfüllt",
+    "Missing attributes: {list}": "Fehlende Attribute: {list}", "Below max afterwards: {list}": "Danach unter dem Maximum: {list}",
+    "All resistances at max": "Alle Widerstände am Maximum", "Resistance": "Widerstand", "Before": "Vorher", "After": "Nachher",
+    "Other changes": "Weitere Änderungen", "Before → after": "Vorher → nachher", "Change": "Änderung",
+    "Damage of all skills": "Schaden aller Skills", "(empty)": "(leer)",
+    "Weapon 1": "Waffe 1", "Weapon 2": "Waffe 2", "Helmet": "Helm", "Body Armour": "Brust", "Gloves": "Handschuhe",
+    "Boots": "Stiefel", "Amulet": "Amulett", "Ring 1": "Ring 1", "Ring 2": "Ring 2", "Belt": "Gürtel",
+    // Stat names
+    "Spirit": "Geist", "Unreserved spirit": "Freier Geist", "Effective HP": "Effektive Lebenspunkte",
+    "Chance to evade": "Ausweichchance", "Block chance": "Blockchance",
+    "Fire res over cap": "Feuerwiderstand über Cap", "Cold res over cap": "Kältewiderstand über Cap", "Lightning res over cap": "Blitzwiderstand über Cap",
+    "Strength": "Stärke", "Dexterity": "Geschick", "Intelligence": "Intelligenz",
+    "Strength required": "Stärke benötigt", "Dexterity required": "Geschick benötigt", "Intelligence required": "Intelligenz benötigt",
+    "Largest physical hit": "Größter physischer Treffer", "Largest fire hit": "Größter Feuertreffer", "Largest cold hit": "Größter Kältetreffer",
+    "Largest lightning hit": "Größter Blitztreffer", "Largest chaos hit": "Größter Chaostreffer",
+    "Life regeneration /s": "Lebensregeneration /s", "Mana regeneration /s": "Manaregeneration /s",
+    "Mana leech /s": "Manaraub /s", "Movement speed %": "Lauftempo %",
+    // Gems
+    "Support gems": "Support-Gems", "Rated by the skill's damage in Path of Building.": "Bewertet nach dem Schaden des Skills in Path of Building.",
+    "Skill": "Skill", "Calculate": "Berechnen", "Takes about half a minute.": "Dauert etwa eine halbe Minute.",
+    "Trying every compatible support in Path of Building…": "Probiere jeden passenden Support in Path of Building …",
+    "Current supports": "Jetzige Supports", "of the damage is lost without it": "des Schadens fehlen ohne ihn",
+    "Best swaps": "Beste Tausche", "for {gem}": "statt {gem}", "up to ": "bis zu ", "tier {n}": "Stufe {n}",
+    "No swap gains damage.": "Kein Tausch bringt mehr Schaden.", "Add if you have a free socket": "Zusätzlich, falls ein Sockel frei ist",
+    "same family as {gem}": "gleiche Familie wie {gem}", "used in {list}": "steckt in {list}",
+    "PoB counts this bonus as if always active. In game: {text}": "PoB rechnet den Bonus, als wäre er immer aktiv. Im Spiel: {text}",
+    "PoB calculates with these settings": "Damit rechnet PoB",
+    "From the build's Configuration tab. Change them in PoB if they do not match how you play.":
+      "Aus dem Configuration-Tab des Builds. Ändere sie in PoB, wenn sie nicht zu deiner Spielweise passen.",
+    "Check in game first": "Erst im Spiel prüfen",
+    "These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.":
+      "Diese Gems haben in PoBs Daten keine Stufe. Manche gibt es im Spiel nicht mehr (z. B. Bleed I–IV), andere nur als Drop. Such sie im Gemcutting-Fenster, bevor du mit ihnen planst.",
+    "Pick a skill and press Calculate.": "Wähle einen Skill und drücke Berechnen.",
+    // Plan
+    "Loading the plan…": "Lade den Plan …", "Upgrade plan": "Upgrade-Plan",
+    "{n} open · targets are checked against the current build": "{n} offen · Ziele werden gegen den aktuellen Build geprüft",
+    "No plan yet. Ask the assistant to compare items or passives, then tell it what to add, or add an entry below.":
+      "Noch kein Plan. Lass den Assistenten Items oder Passivpunkte vergleichen und sag ihm, was rein soll, oder leg unten einen Eintrag an.",
+    "Add an entry": "Eintrag anlegen", "Title": "Titel", "Gain": "Gewinn", "Why": "Warum",
+    "e.g. +14 % DPS (from a comparison)": "z. B. +14 % DPS (aus einem Vergleich)", "Add to plan": "Zum Plan hinzufügen",
+    "Done ({n})": "Erledigt ({n})", "Gain: ": "Gewinn: ", "{stat} {cur} of {target}": "{stat} {cur} von {target}", " · reached": " · erreicht",
+    "Reopen": "Wieder öffnen", "Move up": "Nach oben", "Move down": "Nach unten", "Done": "Erledigt", "Delete": "Löschen",
+    "Search hints ({n})": "Suchhinweise ({n})",
+    "Delete “{title}” from the plan? This cannot be undone.": "„{title}“ aus dem Plan löschen? Das lässt sich nicht rückgängig machen.",
+    // Chat
+    "New conversation": "Neues Gespräch", "Send": "Senden",
+    "Ask about your build or paste an item (Ctrl+C in game)": "Frag zu deinem Build oder füg ein Item ein (Strg+C im Spiel)",
+    "Ask about your build, paste an item from the game, or start with:": "Frag zu deinem Build, füg ein Item aus dem Spiel ein oder starte mit:",
+    "Where should I put my next 3 passive points?": "Wohin mit meinen nächsten 3 Passivpunkten?",
+    "Which support gems should I change?": "Welche Support-Gems sollte ich ändern?",
+    "What are my weak spots?": "Was sind meine Schwachstellen?", "Show my upgrade plan.": "Zeig meinen Upgrade-Plan.",
+    "Thinking…": "Denkt nach …", "{model} · answers in {lang}": "{model} · antwortet auf {lang}",
+    // Tree
+    "Passive tree": "Passivbaum", "Suggestions": "Vorschläge", "Damage": "Schaden", "Off": "Aus",
+    "up to {n} points": "bis {n} Punkte", "Points per suggestion": "Punkte pro Vorschlag",
+    "Fit": "Ganz", "Show your allocated passives": "Deine verteilten Punkte zeigen", "Asc": "Asz", "Show the ascendancy": "Aszendenz zeigen",
+    "Zoom in": "Hineinzoomen", "Zoom out": "Herauszoomen",
+    "Allocated": "Verteilt", "Suggested path": "Vorgeschlagener Weg", "Selected": "Ausgewählt",
+    "Loading the tree…": "Lade den Baum …", "{n} points": "{n} Punkte",
+    "{asc}: {n} ascendancy points": "{asc}: {n} Aszendenzpunkte",
+    "Best for {what} per point": "Am meisten {what} pro Punkt", "damage": "Schaden",
+    "Rating reachable nodes…": "Bewerte erreichbare Knoten …", "No reachable node improves this.": "Kein erreichbarer Knoten verbessert das.",
+    "{n} point": "{n} Punkt", "{n} points ": "{n} Punkte", " · via {list}": " · über {list}",
+    " · {n} attribute node (+5 of your choice, not counted)": " · {n} Attributknoten (+5 nach Wahl, nicht mitgerechnet)",
+    " · {n} attribute nodes (+5 of your choice, not counted)": " · {n} Attributknoten (+5 nach Wahl, nicht mitgerechnet)",
+    "Selected node": "Ausgewählter Knoten", "Tap a node to see what it does": "Tipp auf einen Knoten, um zu sehen, was er macht",
+    "Node": "Knoten", "allocated": "verteilt", "not allocated": "nicht verteilt", "Calculating…": "Rechne …",
+    "What would removing it cost?": "Was kostet das Entfernen?", "What would it give?": "Was würde er bringen?",
+    "Removing it frees {n} point(s): DPS {dps}, EHP {ehp}": "Entfernen gibt {n} Punkt(e) frei: DPS {dps}, EHP {ehp}",
+    "Includes every node that is only connected through it.": "Inklusive aller Knoten, die nur über ihn verbunden sind.",
+    "{n} point(s) with path: DPS {dps}, EHP {ehp}": "{n} Punkt(e) mit Weg: DPS {dps}, EHP {ehp}",
+    "Attribute nodes on a path are counted without a stat; in game you choose +5 Str, Dex or Int for each.":
+      "Attributknoten auf dem Weg zählen ohne Wert; im Spiel wählst du je +5 Stärke, Geschick oder Intelligenz.",
+    "No characters yet. Create a folder under characters/ and copy your build XML from Path of Building into it.":
+      "Noch keine Charaktere. Leg einen Ordner unter characters/ an und kopier deine Build-XML aus Path of Building hinein.",
+  },
+};
+
+let LANG = "en";
+const LANG_NAMES = { en: "English", de: "German" };
+
+function t(text, vars) {
+  let r = (LANG !== "en" && TRANSLATIONS[LANG]?.[text]) || text;
+  if (vars) r = r.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ""));
+  return r;
+}
+
+// Language from config.toml ("German", "Deutsch", "de" …); anything unknown stays English
+function setLanguage(name) {
+  const n = String(name || "").toLowerCase();
+  LANG = /^(de|german|deutsch)/.test(n) ? "de" : "en";
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
+  document.querySelectorAll("[data-t-title]").forEach((el) => (el.title = t(el.dataset.tTitle)));
+  document.querySelectorAll("[data-t-aria]").forEach((el) => el.setAttribute("aria-label", t(el.dataset.tAria)));
+  document.querySelectorAll("[data-t-placeholder]").forEach((el) => (el.placeholder = t(el.dataset.tPlaceholder)));
+}

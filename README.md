@@ -95,6 +95,7 @@ poe2-assistant --serve
 ```
 
 Then open http://127.0.0.1:8766. One window for everything: overview, the passive tree (drawn with PoB's own graphics, with the best reachable nodes highlighted), item comparison, support gems, the upgrade plan, and the assistant chat. It adapts to any screen, from a phone to an ultra-wide display such as 2560 × 720.
+The interface uses the answer language from `config.toml` (`[assistant] language`); English and German are available. Translations live in `src/poe2_assistant/web/i18n.js`.
 
 To use it from a phone or tablet on your home network, start it with `--host 0.0.0.0` and open `http://<your PC's address>:8766` there. The server has no login: only do this on a network you trust.
 
