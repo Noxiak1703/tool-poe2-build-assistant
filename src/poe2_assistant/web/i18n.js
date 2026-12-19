@@ -54,6 +54,7 @@ const TRANSLATIONS = {
     // Stat names
     "Spirit": "Geist", "Unreserved spirit": "Freier Geist", "Effective HP": "Effektive Lebenspunkte",
     "Chance to evade": "Ausweichchance", "Block chance": "Blockchance",
+    "Fire resistance": "Feuerwiderstand", "Cold resistance": "Kältewiderstand", "Lightning resistance": "Blitzwiderstand", "Chaos resistance": "Chaoswiderstand",
     "Fire res over cap": "Feuerwiderstand über Cap", "Cold res over cap": "Kältewiderstand über Cap", "Lightning res over cap": "Blitzwiderstand über Cap",
     "Strength": "Stärke", "Dexterity": "Geschick", "Intelligence": "Intelligenz",
     "Strength required": "Stärke benötigt", "Dexterity required": "Geschick benötigt", "Intelligence required": "Intelligenz benötigt",
@@ -131,6 +132,17 @@ const TRANSLATIONS = {
     "PoB's quest list after Act 4 does not match 1.0 yet: these are older quests. Use one only if its reward is the same as the one you got in game.":
       "PoBs Quest-Liste nach Akt 4 passt noch nicht zu 1.0: Das sind ältere Quests. Nutze einen Eintrag nur, wenn seine Belohnung der entspricht, die du im Spiel bekommen hast.",
     "Not done / nothing chosen": "Nicht erledigt / nichts gewählt",
+    "Search": "Suchen", "Search (Ctrl+K)": "Suchen (Strg+K)", "Character stats": "Charakterwerte",
+    "Largest hit you survive": "Größter Treffer, den du überlebst", "Physical": "Physisch", "Other": "Sonstiges",
+    "Heat map": "Wärmekarte", "Colour every reachable node by its gain per point": "Alle erreichbaren Knoten nach Gewinn pro Punkt einfärben",
+    "Search nodes": "Knoten suchen", "Rating every reachable node": "Bewerte alle erreichbaren Knoten",
+    "Keystone": "Schlüsselstein", "Notable": "Notable", "Jewel socket": "Juwelensockel", "Passive": "Passivpunkt",
+    "Weapon set I: {a} · weapon set II: {b}": "Waffen-Set I: {a} · Waffen-Set II: {b}",
+    "History": "Verlauf", "{n} entries": "{n} Einträge", "First snapshot": "Erster Stand", "Level": "Stufe",
+    "{n} passive points": "{n} Passivpunkte", "{gem} new": "{gem} neu", "{gem} removed": "{gem} entfernt",
+    "Search views, nodes, stats, or ask the assistant": "Ansichten, Knoten, Werte suchen oder den Assistenten fragen",
+    "Choose": "Auswählen", "Open": "Öffnen", "Close": "Schließen", "Actions": "Aktionen", "Characters": "Charaktere",
+    "Stats": "Werte", "Ask: “{q}”": "Fragen: „{q}“", "Nothing found": "Nichts gefunden",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

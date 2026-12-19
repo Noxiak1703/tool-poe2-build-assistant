@@ -12,6 +12,7 @@ const sign = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "muted");
 const STAT_NAMES = {
   Life: "Life", EnergyShield: "Energy shield", Mana: "Mana", Spirit: "Spirit", SpiritUnreserved: "Unreserved spirit",
   TotalEHP: "Effective HP", Armour: "Armour", Evasion: "Evasion", EvadeChance: "Chance to evade", BlockChance: "Block chance",
+  FireResist: "Fire resistance", ColdResist: "Cold resistance", LightningResist: "Lightning resistance", ChaosResist: "Chaos resistance",
   FireResistOverCap: "Fire res over cap", ColdResistOverCap: "Cold res over cap", LightningResistOverCap: "Lightning res over cap",
   Str: "Strength", Dex: "Dexterity", Int: "Intelligence",
   ReqStr: "Strength required", ReqDex: "Dexterity required", ReqInt: "Intelligence required",
@@ -65,6 +66,34 @@ function renderStatus() {
       `<div class="grp push state">${state}</div>`;
   }
   $("status").innerHTML = html;
+  renderStatsRail();
+}
+
+/* ---------- Stats rail (wide screens): the numbers you look at most ---------- */
+function renderStatsRail() {
+  const el = $("statsRail"), o = S.ov;
+  if (!o || o.error) { el.innerHTML = ""; return; }
+  const s = o.stats || {};
+  const ln = (label, v, cls = "") => `<div class="ln"><span class="${cls}">${label}</span><span class="v">${v}</span></div>`;
+  const attr = (k, cls) => {
+    const short = (s["Req" + k] || 0) > (s[k] || 0);
+    return ln(t(STAT_NAMES[k]), `<span class="${short ? "neg" : ""}">${fmt(s[k])}</span> <small>/ ${fmt(s["Req" + k])}</small>`, cls);
+  };
+  const res = (k, cls) => {
+    const v = s[k + "Resist"], max = (v || 0) + (s[`Missing${k}Resist`] || 0);
+    return ln(t(k), `<span class="${v < max && k !== "Chaos" ? "neg" : ""}">${fmt(v)}</span> <small>/ ${fmt(max)}</small>`, cls);
+  };
+  el.innerHTML = `<div class="lbl">${esc(o.main_damage_skill || "DPS")}</div><div class="big">${fmt(o.main_damage_skill_dps)}</div>` +
+    `<div class="pair">` + [["Life", s.Life], ["Mana", s.Mana], ["Spirit free", s.SpiritUnreserved], ["EHP", s.TotalEHP]]
+      .map(([k, v]) => `<div><div class="lbl">${t(k)}</div><div class="v">${fmt(v)}</div></div>`).join("") + `</div>` +
+    `<h4>${t("Attributes")}</h4>` + attr("Str", "c-str") + attr("Dex", "c-dex") + attr("Int", "c-int") +
+    `<h4>${t("Resistances")}</h4>` + res("Fire", "c-fire") + res("Cold", "c-cold") + res("Lightning", "c-light") + res("Chaos", "c-chaos") +
+    `<h4>${t("Largest hit you survive")}</h4>` +
+      ln(t("Physical"), fmt(s.PhysicalMaximumHitTaken)) + ln(t("Fire"), fmt(s.FireMaximumHitTaken), "c-fire") +
+      ln(t("Cold"), fmt(s.ColdMaximumHitTaken), "c-cold") + ln(t("Lightning"), fmt(s.LightningMaximumHitTaken), "c-light") +
+      ln(t("Chaos"), fmt(s.ChaosMaximumHitTaken), "c-chaos") +
+    `<h4>${t("Other")}</h4>` + ln(t("Evasion"), fmt(s.Evasion)) + ln(t("Armour"), fmt(s.Armour)) +
+      ln(t("Move speed"), pct(s.MovementSpeed)) + ln(t("Life leech /s"), fmt(s.LifeLeechGainRate));
 }
 
 /* ---------- Views ---------- */
@@ -145,7 +174,37 @@ function renderOverview() {
       // Base level only where the base sets damage or defences; for jewellery and belts the implicit matters
       eq.map((e) => `<tr><td class="muted">${esc(t(e.slot))}</td><td>${esc(e.item.name)}</td>` +
         `<td class="v">${/^(Weapon|Helmet|Body|Gloves|Boots)/.test(e.slot) ? fmt(e.item.baseLevel) : ""}</td></tr>`).join("") +
-    `</table></section></div>`;
+    `</table></section>` + renderHistory() + `</div>`;
+}
+
+/* ---------- History of imports (snapshots when the build file changed) ---------- */
+async function loadHistory() {
+  try { S.hist = (await call(api("history"))).entries; } catch { S.hist = []; }
+  if (S.view === "overview") renderOverview();
+}
+function historyChip(c) {
+  const sg = (d) => (d > 0 ? "pos" : d < 0 ? "neg" : "");
+  if (c.kind === "level") return [`${t("Level")} ${c.from} → ${c.to}`, "pos"];
+  if (c.kind === "points") return [t("{n} passive points", { n: (c.diff > 0 ? "+" : "") + c.diff }), sg(c.diff)];
+  if (c.kind === "item") return [`${t(c.slot)}: ${c.to || t("(empty)")}`, ""];
+  if (c.kind === "gem") return [c.from == null ? t("{gem} new", { gem: c.name }) : c.to == null ? t("{gem} removed", { gem: c.name })
+    : `${c.name} ${c.from} → ${c.to}`, c.to == null ? "neg" : "pos"];
+  if (c.kind === "stat") {
+    const d = (c.to ?? 0) - (c.from ?? 0);
+    const name = c.key === "dps" ? `${c.skill || "DPS"} DPS` : statName(c.key);
+    const up = /^Req/.test(c.key) ? -d : d;
+    return [`${name} ${fmt(c.from)} → ${fmt(c.to)}`, sg(up)];
+  }
+  return [JSON.stringify(c), ""];
+}
+function renderHistory() {
+  const h = S.hist;
+  if (!h || !h.length) return "";
+  const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return `<section class="panel"><h2>${t("History")}<span class="sub">${t("{n} entries", { n: h.length })}</span></h2>` +
+    h.slice(0, 8).map((e) => `<div class="hist"><div class="when">${esc(when(e.at))}</div><div class="chips">` +
+      (e.changes.length ? e.changes.slice(0, 12).map((c) => { const [txt, cls] = historyChip(c); return `<span class="chip ${cls}">${esc(txt)}</span>`; }).join("")
+        : `<span class="chip">${t("First snapshot")}</span>`) + `</div></div>`).join("") + `</section>`;
 }
 
 /* ---------- Items ---------- */
@@ -458,7 +517,7 @@ async function loadTree() {
     }
   } catch (e) { S.tree = { error: e.message }; }
   setBusy("Loading the passive tree", false);
-  loadPassives();
+  loadPassives(); loadHeat();
   queueDraw(); renderInspector();
 }
 async function loadPassives() {
@@ -568,6 +627,8 @@ function drawTree() {
   cx.setLineDash([]);
 
   const tiny = (2 * 37 * s) / dpr < 5;          // far out: dots instead of graphics
+  const heat = S.heat && S.heatData?.power ? new Map(S.heatData.power.map((e) => [e.id, S.focus === "defence" ? e.e : e.d]).filter(([, v]) => v > 0)) : null;
+  const heatMax = heat && heat.size ? Math.max(...heat.values()) : 1;
   for (const n of T.nodes) {
     if (!inV(n.x, n.y)) continue;
     const st = n.a ? "a" : plan.has(n.id) ? "p" : "u";
@@ -581,6 +642,12 @@ function drawTree() {
         cx.strokeStyle = st === "a" ? "#e8c46a" : "#6b604c"; cx.lineWidth = 4;
         cx.beginPath(); cx.arc(n.x, n.y, (n.ow || 30) * 0.8, 0, 7); cx.stroke();
       }
+    }
+    if (heat && heat.has(n.id) && st !== "a") {   // heat map: green halo, stronger = more gain per point
+      const v = heat.get(n.id) / heatMax;
+      cx.fillStyle = `rgba(76, 209, 122, ${0.15 + 0.6 * v})`;
+      // at least a few screen pixels, so the colours stay visible when zoomed out
+      cx.beginPath(); cx.arc(n.x, n.y, Math.max((n.ow || n.tw || 30) * (0.9 + 0.5 * v), (4 + 7 * v) * px), 0, 7); cx.fill();
     }
     if (st === "p" || S.sel === n.id) {
       cx.strokeStyle = S.sel === n.id ? "#ffb547" : "#49c26b"; cx.lineWidth = Math.max(8, (S.sel === n.id ? 3 : 2) * px);
@@ -692,7 +759,9 @@ function renderInspector() {
   if (!T) { el.innerHTML = `<div class="msg">${t("Loading the tree…")}</div>`; return; }
   if (T.error) { el.innerHTML = `<div class="msg err">${esc(T.error)}</div>`; return; }
   const ascPts = T.ascPoints ?? 0;
+  const ws = T.weaponSetPoints || [];
   let html = `<h2>${t("Passive tree")}<span class="sub num">${t("{n} points", { n: fmt(T.points) })}</span></h2>` +
+    (ws.some((x) => x > 0) ? `<div class="sub">${t("Weapon set I: {a} · weapon set II: {b}", { a: ws[0] || 0, b: ws[1] || 0 })}</div>` : "") +
     `<div class="sub">${esc(t(T.cls))}${T.asc ? ` · ${esc(t("{asc}: {n} ascendancy points", { asc: T.asc, n: ascPts }))}` : ""}</div>`;
   if (S.focus !== "none") {
     const list = sugList();
@@ -754,7 +823,7 @@ async function pickChar(name) {
   S.char = name; localStorage.setItem("char", name);
   $("charSub").textContent = "";
   const keepError = S.refreshing === false && S.error;  // an import error stays visible after the reload
-  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, quests: null, error: keepError || null });
+  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, quests: null, hist: null, heatData: null, error: keepError || null });
   tview = null;
   $("view-items").dataset.ready = "";
   renderView(); renderStatus(); loadChat();
@@ -762,6 +831,7 @@ async function pickChar(name) {
   try { S.ov = await call(api("overview")); }
   catch (e) { S.ov = { error: e.message }; }
   setBusy("Loading the build", false);
+  loadHistory();
   $("charSub").textContent = S.ov.error ? "" : t("{class}, level {level}", { class: S.ov.ascendancy || t(S.ov.class), level: S.ov.level });
   renderView(); renderStatus();
   if (S.view === "tree") loadTree();
@@ -871,4 +941,101 @@ async function init() {
   pickChar(name);
 }
 window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+
+/* ---------- Tree: heat map and node search ---------- */
+S.heat = localStorage.getItem("heat") === "1";
+$("tHeat").setAttribute("aria-pressed", String(S.heat));
+async function loadHeat() {
+  if (!S.heat || !S.char) { queueDraw(); return; }
+  const key = `${S.char}|${S.pts}`;
+  if (S.heatData?.key === key) { queueDraw(); return; }
+  S.heatData = { key };
+  setBusy("Rating every reachable node", true);
+  try { S.heatData = { key, ...(await call(api("power") + "?max_points=" + S.pts)) }; } catch (e) { S.error = e.message; }
+  setBusy("Rating every reachable node", false);
+  queueDraw();
+}
+$("tHeat").onclick = () => {
+  S.heat = !S.heat; localStorage.setItem("heat", S.heat ? "1" : "0");
+  $("tHeat").setAttribute("aria-pressed", String(S.heat)); loadHeat(); queueDraw();
+};
+$("ptsSel").addEventListener("change", () => { if (S.heat) loadHeat(); });
+function focusNode(id) {
+  S.sel = id; S.focusNode = id;
+  if (S.view !== "tree") show("tree"); else { renderInspector(); queueDraw(); }
+}
+function findNodes(q, limit = 12) {
+  if (!S.tree?.nodes || !q) return [];
+  q = q.toLowerCase();
+  const seen = new Set(), res = [];
+  // Notables and keystones first, then other named nodes; one entry per name
+  const rank = (n) => (n.t === "k" ? 0 : n.t === "s" ? 1 : n.t === "j" ? 3 : 2);
+  for (const n of [...S.tree.nodes].filter((n) => n.n && n.n.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || a.n.localeCompare(b.n))) {
+    const k = n.n + (n.t === "s" || n.t === "k" ? n.id : "");
+    if (seen.has(n.n) && n.t !== "s" && n.t !== "k") continue;
+    seen.add(n.n); res.push(n);
+    if (res.length >= limit) break;
+  }
+  return res;
+}
+const nodeKind = (n) => t({ k: "Keystone", s: "Notable", j: "Jewel socket" }[n.t] || "Passive");
+$("nodeSearch").oninput = () => {
+  const list = findNodes($("nodeSearch").value.trim(), 10), box = $("nodeResults");
+  box.innerHTML = list.map((n) => `<button class="cmdk-item" data-id="${n.id}"><span>${esc(n.n)}</span><span class="sub">${nodeKind(n)}${n.a ? " · " + t("allocated") : ""}</span></button>`).join("");
+  box.classList.toggle("open", list.length > 0);
+  box.querySelectorAll("[data-id]").forEach((b) => (b.onclick = () => { box.classList.remove("open"); $("nodeSearch").value = ""; focusNode(+b.dataset.id); }));
+};
+$("nodeSearch").onkeydown = (e) => {
+  if (e.key === "Enter") { const first = $("nodeResults").querySelector("[data-id]"); if (first) first.click(); }
+  if (e.key === "Escape") { $("nodeResults").classList.remove("open"); e.target.blur(); }
+};
+
+/* ---------- Ctrl+K: search views, actions, characters, passive nodes and stats, or ask the assistant ---------- */
+const CK = { items: [], index: 0 };
+function paletteItems(q) {
+  const ql = q.toLowerCase(), hit = (s) => !ql || s.toLowerCase().includes(ql), out = [];
+  const add = (group, label, sub, run) => { if (hit(label) || (sub && hit(sub))) out.push({ group, label, sub, run }); };
+  [["overview", "Overview"], ["tree", "Tree"], ["items", "Items"], ["gems", "Gems"], ["plan", "Plan"], ["quests", "Quests"], ["chat", "Assistant"]]
+    .forEach(([v, l]) => add(t("Views"), t(l), "", () => show(v)));
+  add(t("Actions"), t("Reload"), t("Reload the build file"), () => $("reloadBtn").click());
+  add(t("Actions"), t("Add character"), "", openAddChar);
+  add(t("Actions"), t("New conversation"), t("Assistant"), () => $("chatReset").click());
+  S.chars.filter((c) => c !== S.char).forEach((c) => add(t("Characters"), c, "", () => { fillChars(c); pickChar(c); }));
+  if (ql.length >= 2) {
+    findNodes(q, 8).forEach((n) => out.push({ group: t("Passive tree"), label: n.n, sub: nodeKind(n), run: () => focusNode(n.id) }));
+    Object.entries(STAT_NAMES).filter(([k]) => S.ov?.stats?.[k] != null).forEach(([k, name]) => {
+      if (hit(t(name))) out.push({ group: t("Stats"), label: t(name), sub: fmt(S.ov.stats[k], S.ov.stats[k] % 1 ? 1 : 0), run: () => show("overview") });
+    });
+  }
+  if (q.trim()) out.push({ group: t("Assistant"), label: t("Ask: “{q}”", { q }), sub: "", run: () => { show("chat"); $("chatText").value = q; sendChat(); } });
+  return out.slice(0, 40);
+}
+function renderPalette() {
+  const q = $("cmdkInput").value;
+  CK.items = paletteItems(q); CK.index = Math.min(CK.index, Math.max(0, CK.items.length - 1));
+  let last = "", html = "";
+  CK.items.forEach((it, i) => {
+    if (it.group !== last) { html += `<div class="cmdk-group">${esc(it.group)}</div>`; last = it.group; }
+    html += `<button class="cmdk-item ${i === CK.index ? "on" : ""}" data-i="${i}" role="option" aria-selected="${i === CK.index}"><span>${esc(it.label)}</span><span class="sub">${esc(it.sub || "")}</span></button>`;
+  });
+  $("cmdkList").innerHTML = html || `<div class="empty" style="padding:12px">${t("Nothing found")}</div>`;
+  $("cmdkList").querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => runPalette(+b.dataset.i)));
+  $("cmdkList").querySelector(".on")?.scrollIntoView({ block: "nearest" });
+}
+function runPalette(i) { const it = CK.items[i]; $("cmdk").close(); if (it) it.run(); }
+function openPalette() {
+  if (!S.char) return;
+  if (!S.tree) loadTree();   // so passive nodes can be found
+  $("cmdkInput").value = ""; CK.index = 0; $("cmdk").showModal(); renderPalette(); $("cmdkInput").focus();
+}
+$("cmdkInput").oninput = () => { CK.index = 0; renderPalette(); };
+$("cmdkInput").onkeydown = (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); CK.index = Math.min(CK.index + 1, CK.items.length - 1); renderPalette(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); CK.index = Math.max(CK.index - 1, 0); renderPalette(); }
+  if (e.key === "Enter") { e.preventDefault(); runPalette(CK.index); }
+};
+$("cmdkBtn").onclick = openPalette;
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("cmdk").open ? $("cmdk").close() : openPalette(); }
+});
 init();

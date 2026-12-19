@@ -136,6 +136,19 @@ if mode == "suggest" then
 	result.evaluated = #all
 	result.bestForDamage = best("dpsPercentPerPoint")
 	result.bestForDefence = best("ehpPercentPerPoint")
+elseif mode == "power" then
+	-- Heat map: gain per point of every reachable node (path included), compact for the tree view
+	local maxPoints = tonumber(POBTOOL_ARGS[3]) or 4
+	local power = {}
+	for _, node in pairs(build.spec.nodes) do
+		if isCandidate(node) and node.pathDist <= maxPoints then
+			local m = measure(pathOverride(node))
+			power[#power + 1] = { id = node.id, p = node.pathDist,
+				d = round(pct(m.dps, base.dps) / node.pathDist), e = round(pct(m.TotalEHP, base.TotalEHP) / node.pathDist) }
+		end
+	end
+	result.maxPoints = maxPoints
+	result.power = power
 elseif mode == "node" then
 	-- A node is given by name, or by id as "#1234" (from the tree view)
 	local name = (POBTOOL_ARGS[3] or ""):lower()

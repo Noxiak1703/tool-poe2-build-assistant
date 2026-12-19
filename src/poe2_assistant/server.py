@@ -22,7 +22,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import builds, pob
+from . import builds, history, pob
 from .__main__ import build_xml, character_settings, read_notes
 from .agent import Assistant
 from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives,
@@ -158,6 +158,7 @@ def make_handler(app: App):
             if method == "GET":
                 if what == "overview":
                     ov = c.cached("overview", tb.overview)
+                    history.record(c.folder, ov, c.mtime)  # snapshot when the build file has changed
                     return {**ov, "weak_spots": weak_spots(ov)} if "error" not in ov else ov
                 if what == "tree":
                     return c.cached("tree", lambda: pob.tree(c.cfg.pob_path, c.xml, config=tb.config))
@@ -173,6 +174,11 @@ def make_handler(app: App):
                     return c.cached(f"gems:{skill}", lambda: pob.gem_options(c.cfg.pob_path, c.xml, skill, 8, config=tb.config))
                 if what == "plan":
                     return json.loads(tb.run("show_plan", {}))
+                if what == "history":
+                    return {"entries": list(reversed(history.load(c.folder)))}
+                if what == "power":
+                    pts = min(max(int(q.get("max_points") or 4), 1), 8)
+                    return c.cached(f"power{pts}", lambda: pob.passive_power(c.cfg.pob_path, c.xml, pts, config=tb.config))
                 if what == "quests":
                     return c.cached("quests", lambda: pob.quests(c.cfg.pob_path, c.xml, config=tb.config))
                 if what == "chat":

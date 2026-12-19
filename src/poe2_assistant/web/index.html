@@ -16,6 +16,7 @@
     <span class="sub" id="charSub"></span>
   </div>
   <div class="actions">
+    <button class="btn ghost search-btn" id="cmdkBtn" title="Search (Ctrl+K)" data-t-title="Search (Ctrl+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span data-t="Search">Search</span><kbd>Ctrl K</kbd></button>
     <button class="btn ghost" id="reloadBtn" title="Reload the build file" data-t-title="Reload the build file" data-t="Reload">Reload</button>
   </div>
 </header>
@@ -30,6 +31,8 @@
   <button data-v="chat" class="chat-tab"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></svg><span data-t="Assistant">Assistant</span></button>
 </nav>
 
+<aside class="stats-rail" id="statsRail" aria-label="Character stats" data-t-aria="Character stats"></aside>
+
 <main class="view" id="view-overview"></main>
 
 <main class="view tree-view" id="view-tree">
@@ -40,6 +43,11 @@
         <button data-focus="damage" class="on" data-t="Damage">Damage</button><button data-focus="defence" data-t="Defence">Defence</button><button data-focus="none" data-t="Off">Off</button>
       </div>
       <select id="ptsSel" aria-label="Points per suggestion" data-t-aria="Points per suggestion"></select>
+      <button class="btn icon" id="tHeat" aria-pressed="false" title="Colour every reachable node by its gain per point" data-t-title="Colour every reachable node by its gain per point" data-t="Heat map">Heat map</button>
+      <div class="node-search">
+        <input type="text" id="nodeSearch" placeholder="Search nodes" data-t-placeholder="Search nodes" aria-label="Search nodes" data-t-aria="Search nodes" autocomplete="off">
+        <div class="node-results" id="nodeResults" role="listbox"></div>
+      </div>
     </div>
     <div class="overlay tr">
       <button class="btn icon" id="tFit" title="Show your allocated passives" data-t-title="Show your allocated passives" data-t="Fit">Fit</button>
@@ -69,6 +77,12 @@
 
 <footer class="status" id="status"></footer>
 <dialog class="sheet" id="addDlg" aria-labelledby="addTitle"></dialog>
+<dialog class="sheet cmdk" id="cmdk" aria-label="Search">
+  <div class="cmdk-in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <input type="text" id="cmdkInput" placeholder="Search views, nodes, stats, or ask the assistant" data-t-placeholder="Search views, nodes, stats, or ask the assistant" autocomplete="off"></div>
+  <div class="cmdk-list" id="cmdkList" role="listbox"></div>
+  <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> <span data-t="Choose">Choose</span></span><span><kbd>Enter</kbd> <span data-t="Open">Open</span></span><span><kbd>Esc</kbd> <span data-t="Close">Close</span></span></div>
+</dialog>
 <script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>

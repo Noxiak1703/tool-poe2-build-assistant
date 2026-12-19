@@ -32,4 +32,5 @@ C.emit({
 	emptySlots = emptySlots,
 	skills = C.skillGroups(),
 	config = C.configSettings(),
+	points = (build.spec:CountAllocNodes()),  -- passive points as PoB counts them
 })
