@@ -98,3 +98,7 @@ poe2-assistent --frage "Fass meinen Build kurz zusammen."
 - **Neues Werkzeug:** siehe [docs/werkzeug-hinzufuegen.md](docs/werkzeug-hinzufuegen.md).
 - **Tests:** `python -m unittest discover -s tests`
 - **Laufzeit:** Jeder PoB-Aufruf lädt den Build neu (etwa 3 Sekunden), eine Antwort dauert insgesamt 15–35 Sekunden.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE). Path of Building ist ein eigenes Projekt der PoB-Community und wird hier nur aufgerufen, nicht mitgeliefert.

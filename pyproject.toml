@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Lokaler KI-Assistent für Path of Exile 2, der Path of Building als Rechenwerkzeug nutzt"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
 dependencies = []
 
 [project.scripts]
