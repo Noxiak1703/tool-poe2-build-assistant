@@ -53,6 +53,18 @@ function M.fallbackQuestValue(overlay, input, q)
 	return v == true
 end
 
+-- Newer PoB versions import quest rewards as free passive nodes ("QuestFlagRewardPassive..."), exactly as the
+-- character has them in game. If the build has such nodes allocated, the tool adds no quest rewards itself.
+function M.isQuestNode(n)
+	return n and n.stringId and n.stringId:find("^QuestFlagRewardPassive") ~= nil
+end
+function M.questsFromTree()
+	for _, n in pairs(build.spec.allocNodes or {}) do
+		if M.isQuestNode(n) then return true end
+	end
+	return false
+end
+
 function M.questDone(overlay, q)
 	local v = overlay[M.QUEST_PREFIX .. q.id]
 	if v == nil then return q.default end
@@ -82,7 +94,8 @@ function M.applyConfigOverlay()
 	end
 	-- 1.0 rewards that are done, as one Custom Modifier group (replaced on every run)
 	local lines = {}
-	if not data.questRewards then
+	local fromTree = M.questsFromTree()
+	if not data.questRewards and not fromTree then
 		for _, q in ipairs(M.QUESTS_ACT1_4) do
 			local v = M.fallbackQuestValue(overlay, input, q)
 			if q.options and v ~= "None" then
@@ -92,7 +105,7 @@ function M.applyConfigOverlay()
 			end
 		end
 	end
-	for _, q in ipairs(M.QUESTS_1_0) do
+	for _, q in ipairs(fromTree and {} or M.QUESTS_1_0) do
 		if M.questDone(overlay, q) then lines[#lines + 1] = q.stat end
 	end
 	local set = cfg.configSets and cfg.configSets[cfg.activeConfigSetId]

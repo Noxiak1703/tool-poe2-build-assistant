@@ -52,8 +52,25 @@ if f then
 	overlay = require("dkjson").decode(f:read("*a")) or {}
 	f:close()
 end
+-- Quest rewards imported as passive nodes: shown as they are, nothing to set (the game is the source)
+local fromTree = C.questsFromTree()
+if fromTree then
+	quests = {}
+	local list = {}
+	for id, n in pairs(build.spec.nodes) do
+		if C.isQuestNode(n) then list[#list + 1] = n end
+	end
+	table.sort(list, function(a, b) return (a.dn or "") < (b.dn or "") end)
+	for _, n in ipairs(list) do
+		local alloc = build.spec.allocNodes[n.id]
+		local stats = {}
+		for _, line in ipairs((alloc or n).sd or {}) do stats[#stats + 1] = line end
+		quests[#quests + 1] = { var = "node:" .. n.id, act = 0, area = n.dn or n.name or tostring(n.id), info = "",
+			type = "check", stat = table.concat(stats, "\n"), value = alloc ~= nil, readonly = true, source = "tree" }
+	end
+end
 -- PoB versions without quest data: acts 1 to 4 from the tool's own list
-if not data.questRewards then
+if not data.questRewards and not fromTree then
 	for _, q in ipairs(C.QUESTS_ACT1_4) do
 		local e = { var = q.pobKey, act = q.act, description = "Act " .. q.act, area = q.area, info = q.info,
 			value = C.fallbackQuestValue(overlay, input, q), source = "tool" }
@@ -68,9 +85,9 @@ if not data.questRewards then
 		quests[#quests + 1] = e
 	end
 end
-for _, q in ipairs(C.QUESTS_1_0) do
+for _, q in ipairs(fromTree and {} or C.QUESTS_1_0) do
 	quests[#quests + 1] = { var = C.QUEST_PREFIX .. q.id, act = q.act, area = q.area, info = "", type = "check",
 		stat = q.stat, value = C.questDone(overlay, q), source = "1.0" }
 end
 
-C.emit({ penalty = penalty, quests = quests, pobQuests = data.questRewards ~= nil })
+C.emit({ penalty = penalty, quests = quests, pobQuests = data.questRewards ~= nil, fromTree = fromTree })

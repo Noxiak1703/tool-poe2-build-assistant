@@ -475,17 +475,18 @@ function renderQuests() {
   const acts = [...new Set(q.quests.map((x) => x.act))];
   const optText = (o) => (o === "None" ? t("Not done / nothing chosen") : o.replace(/\s*\n\s*/g, ", "));
   el.innerHTML = `<div class="page-head"><h1>${t("Quests")}</h1><span class="sub">${t("Quest rewards and the act change the numbers everywhere in the tool.")}</span></div>` +
-    (q.pobQuests === false ? `<div class="warnbox">${t("This Path of Building version has no quest data of its own. The tool applies the rewards of acts 1 to 4 itself.")}</div>` : "") +
+    (q.fromTree ? `<div class="note" style="margin:0 4px 12px">${t("Quest rewards come from the character import, exactly as you have them in game. Only the act penalty is set here.")}</div>` :
+     q.pobQuests === false ? `<div class="warnbox">${t("This Path of Building version has no quest data of its own. The tool applies the rewards of acts 1 to 4 itself.")}</div>` : "") +
     `<div class="grid masonry">` +
     `<section class="panel"><h2>${t("Current act")}</h2>` +
       `<div class="quest pick"><div class="n">${t("Elemental resistance penalty")}</div>` +
       `<select data-var="resistancePenalty">${q.penalty.options.map((o) => `<option value="${o.value}" ${o.value === q.penalty.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>` +
       `<div class="note">${t("Compare your resistances in game with the overview. In 1.0, Act 5 applied −50 % in game, while PoB lists −40 %.")}</div></section>` +
-    acts.map((a) => `<section class="panel"><h2>${a === 99 ? t("Endgame") : t("Act {n}", { n: a })}</h2>` +
+    acts.map((a) => `<section class="panel"><h2>${a === 0 ? t("From the game") : a === 99 ? t("Endgame") : t("Act {n}", { n: a })}</h2>` +
       (a > 4 ? `<div class="note" style="margin:0 0 6px">${t("PoE2 1.0 quest list (PoB's own list is outdated after Act 4).")}</div>` : "") +
       q.quests.filter((x) => x.act === a).map((x) => x.type === "check"
         ? `<label class="quest"><span class="n">${esc(x.area)}${x.info ? " · " + esc(x.info) : ""}</span><span class="d">${esc((x.stat || "").replace(/\s*\n\s*/g, ", "))}</span>` +
-          `<span class="switch"><input type="checkbox" data-var="${esc(x.var)}" ${x.value ? "checked" : ""}><span></span></span></label>`
+          `<span class="switch"><input type="checkbox" data-var="${esc(x.var)}" ${x.value ? "checked" : ""} ${x.readonly ? "disabled" : ""}><span></span></span></label>`
         : `<div class="quest pick"><div class="n">${esc(x.area)} · ${esc(x.info)}</div>` +
           `<select data-var="${esc(x.var)}">${x.options.map((o) => `<option value="${esc(o)}" ${o === x.value ? "selected" : ""}>${esc(optText(o))}</option>`).join("")}</select></div>`
       ).join("") + `</section>`).join("") +

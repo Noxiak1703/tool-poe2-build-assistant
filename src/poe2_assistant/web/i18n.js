@@ -204,6 +204,7 @@ const TRANSLATIONS = {
     "Imports the character from the official PoE API with the login of Path of Building. Log in once in Path of Building first (Import tab).": "Importiert den Charakter über die offizielle PoE-API mit der Anmeldung von Path of Building. Melde dich vorher einmal in Path of Building an (Reiter Import).",
     "Importing the character…": "Importiere den Charakter …", "Import": "Importieren",
     "This Path of Building version has no quest data of its own. The tool applies the rewards of acts 1 to 4 itself.": "Diese Path-of-Building-Version hat keine eigenen Quest-Daten mehr. Die Belohnungen der Akte 1 bis 4 rechnet das Tool selbst ein.",
+    "Quest rewards come from the character import, exactly as you have them in game. Only the act penalty is set here.": "Die Quest-Belohnungen kommen aus dem Charakter-Import, genau so wie du sie im Spiel hast. Hier stellst du nur den Akt-Malus ein.",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",
