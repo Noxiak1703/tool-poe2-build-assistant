@@ -204,8 +204,9 @@ def make_handler(app: App):
                     msg = str(body.get("message") or "").strip()
                     if not msg:
                         raise ValueError("Empty message.")
-                    if not c.chat_lock.acquire(blocking=False):
-                        raise ValueError("The assistant is still answering the previous message.")
+                    # One answer at a time per character: a second message waits instead of failing
+                    if not c.chat_lock.acquire(timeout=600):
+                        raise ValueError("The assistant is still busy with an earlier message. Try again in a moment.")
                     try:
                         c.chat_log = []
                         t = time.time()

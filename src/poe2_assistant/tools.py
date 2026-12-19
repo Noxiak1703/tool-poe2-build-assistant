@@ -31,12 +31,15 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "item_nr": {"type": "integer", "description": "Number of the pasted item, e.g. 1 for [Item 1]"},
+                    "jewel_mods": {"type": "array", "items": {"type": "string"},
+                                   "description": "Only when the user describes a jewel by its modifiers instead of pasting it: "
+                                                  "the modifier lines in English game wording, e.g. "
+                                                  "['14% increased Critical Damage Bonus']. A test jewel with these lines is compared."},
                     "slot": {"type": "string",
                              "description": "Only set this if the user explicitly names a slot "
                                             "('Weapon 1', 'Ring 2', 'Helmet' ...) or, for a jewel, a socket node id. "
                                             "Otherwise leave it out: then all matching slots are compared."},
                 },
-                "required": ["item_nr"],
             },
         },
     },
@@ -235,8 +238,9 @@ def condense_jewel(r: dict) -> dict:
         "main_skill": r.get("mainSkill"),
         "lines_not_calculated": r.get("unsupportedLines") or [],
         "sockets_best_first": opts,
-        "note": f"Jewel sockets in the passive tree. Unallocated sockets up to {r.get('maxPoints')} points away are included; "
-                "their numbers include the passives on the path.",
+        "note": f"PoB's exact values for jewel sockets in the passive tree (no upper bound, no estimate). Unallocated sockets up "
+                f"to {r.get('maxPoints')} points away are included; their numbers include the passives on the path. A socket that "
+                "costs points competes with normal passives: compare with suggest_passives (gain per point) before recommending it.",
     }
 
 
@@ -284,6 +288,8 @@ def condense_comparison(r: dict) -> dict:
             "resistances": {k.removesuffix("Resist"): {"before": before["stats"].get(k), "after": after.get(k)}
                             for k in RES},
             "resistances_below_max_after": below_max,
+            "resistances_missing_after": {k.removesuffix("Resist"): after.get("Missing" + k) for k in RES
+                                          if (after.get("Missing" + k) or 0) > 0},
         })
     # Best option first (by main skill damage)
     out["options"].sort(key=lambda o: -(o.get("main_skill_damage_percent") or 0))
@@ -490,9 +496,16 @@ class Toolbox:
             if name in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):
                 return self._plan_run(name, args)
             if name == "compare_item":
-                nr = int(args.get("item_nr", 0))
+                mods = [str(m).strip() for m in (args.get("jewel_mods") or []) if str(m).strip()]
+                if mods:
+                    # A jewel described by its modifiers: compare a test jewel with exactly these lines
+                    text = "Item Class: Jewels\nRarity: Rare\nTest Jewel\nEmerald\n--------\nItem Level: 80\n--------\n" + "\n".join(mods)
+                    r = pob.compare_item(self.pob_path, self.build_xml, text, args.get("slot") or "auto", config=self.config)
+                    return json.dumps({**condense_comparison(r), "test_jewel_from_mods": mods}, ensure_ascii=False)
+                nr = int(args.get("item_nr") or 0)
                 if not 1 <= nr <= len(self.items):
-                    return json.dumps({"error": f"There is no [Item {nr}]. Items pasted: {len(self.items)}"})
+                    return json.dumps({"error": "No item was pasted. Ask the player to hover the item in game, press Ctrl+C and "
+                                                "paste it into this chat. A jewel can also be described by its modifiers (jewel_mods)."})
                 r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], args.get("slot") or "auto", config=self.config)
                 return json.dumps(condense_comparison(r), ensure_ascii=False)
             if name == "suggest_passives":
