@@ -14,12 +14,14 @@ local args = require("dkjson").decode(C.readFile(POBTOOL_ARGS[3])) or {}
 local GEAR = {
 	["Helmet"] = true, ["Body Armour"] = true, ["Gloves"] = true, ["Boots"] = true, ["Belt"] = true,
 	["Amulet"] = true, ["Ring"] = true, ["Shield"] = true, ["Focus"] = true, ["Quiver"] = true,
-	["Buckler"] = true,
+	["Buckler"] = true, ["Jewel"] = true,  -- jewels go into passive tree sockets
 }
 local function craftable(base)
 	if base.hidden then return false end
 	return GEAR[base.type] or base.weapon ~= nil
 end
+-- Prefixes (and suffixes) an item can have: jewels 2, everything else 3
+local function affixLimit(base) return base.type == "Jewel" and 2 or 3 end
 
 local function strip(s) return (tostring(s or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")) end
 
@@ -134,7 +136,7 @@ end
 
 if mode == "mods" then
 	C.emit({ base = baseName, type = base.type, ilvl = ilvl, implicit = base.implicit and strip(base.implicit) or nil,
-		groups = groups() })
+		limit = affixLimit(base), groups = groups() })
 	return
 end
 
@@ -165,8 +167,61 @@ local function makeItem(ids)
 end
 
 local item = makeItem(chosen)
+local limit = affixLimit(base)
+
+-- Jewels: the passive tree's sockets, allocated ones and unallocated ones up to 4 points away
+-- (their path is allocated for the calculation). Named by the nearest notable.
+local sockets, addNodes = nil, nil
+if item.type == "Jewel" then
+	local notables = {}
+	for _, n in pairs(build.spec.nodes) do
+		if (n.type == "Notable" or n.type == "Keystone") and not n.ascendancyName and n.x then notables[#notables + 1] = n end
+	end
+	local function near(node)
+		local best, bd
+		for _, n in ipairs(notables) do
+			local d = (n.x - node.x) ^ 2 + (n.y - node.y) ^ 2
+			if not bd or d < bd then best, bd = n, d end
+		end
+		return best and best.dn or nil
+	end
+	sockets = {}
+	for id, node in pairs(build.spec.nodes) do
+		local slotName = "Jewel " .. id
+		if node.type == "Socket" and not node.ascendancyName and build.itemsTab.slots[slotName]
+			and (node.alloc or (node.pathDist and node.pathDist <= 4)) then
+			local worn = C.equipped(slotName)
+			sockets[#sockets + 1] = { slot = slotName, near = near(node), points = node.alloc and 0 or node.pathDist,
+				worn = worn and worn.name or nil, node = node }
+		end
+	end
+	-- Free allocated sockets first, then allocated ones with a jewel, then the closest unallocated ones
+	table.sort(sockets, function(a, b)
+		local ra = a.points > 0 and 2 or (a.worn and 1 or 0)
+		local rb = b.points > 0 and 2 or (b.worn and 1 or 0)
+		if ra ~= rb then return ra < rb end
+		if a.points ~= b.points then return a.points < b.points end
+		return a.slot < b.slot
+	end)
+	if #sockets == 0 then
+		C.emit({ error = "This passive tree has no jewel socket that is allocated or up to 4 points away." })
+		return
+	end
+end
+
 local slots = {}
-if args.slot and args.slot ~= "auto" and build.itemsTab.slots[args.slot] then
+if sockets then
+	local pick = sockets[1]
+	for _, so in ipairs(sockets) do
+		if so.slot == args.slot then pick = so end
+	end
+	slots = { pick.slot }
+	if pick.points > 0 then
+		addNodes = {}
+		for _, p in ipairs(pick.node.path) do addNodes[p] = true end
+	end
+	for _, so in ipairs(sockets) do so.node = nil end
+elseif args.slot and args.slot ~= "auto" and build.itemsTab.slots[args.slot] then
 	slots = { args.slot }
 elseif item.type == "Ring" then slots = { "Ring 1", "Ring 2" }
 elseif item.base.weapon and not item.base.tags.twohand then slots = { "Weapon 1", "Weapon 2" }
@@ -177,7 +232,7 @@ local slot = slots[1]
 local calc = build.calcsTab:GetMiscCalculator()
 local mainIdx, mainName = C.mainDamageGroup(calc)
 local function measure(it)
-	local ok, o = pcall(calc, { repSlotName = slot, repItem = it, mainSocketGroup = mainIdx })
+	local ok, o = pcall(calc, { repSlotName = slot, repItem = it, mainSocketGroup = mainIdx, addNodes = addNodes })
 	if not ok then return nil end
 	local s = C.stats(o)
 	s.DPS = math.floor((o.CombinedDPS or o.TotalDPS or 0) * 10 + 0.5) / 10
@@ -198,7 +253,8 @@ for _, id in ipairs(chosen) do
 end
 
 local result = {
-	base = baseName, ilvl = ilvl, slot = slot, slots = slots, roll = roll,
+	base = baseName, ilvl = ilvl, slot = slot, slots = slots, roll = roll, limit = limit, sockets = sockets,
+	pathPoints = addNodes and (function() local n = 0 for _ in pairs(addNodes) do n = n + 1 end return n end)() or 0,
 	mainSkill = mainName,
 	text = itemText(chosen),
 	replaces = C.itemSummary(C.equipped(slot)) or "(empty)",
@@ -216,7 +272,7 @@ if args.rank and craftedStats then
 	for _, id in ipairs(chosen) do usedGroup[pool[id].mod.group or id] = true end
 	local ranking = {}
 	for _, g in ipairs(groups()) do
-		local free = (g.type == "Prefix" and prefixes < 3) or (g.type == "Suffix" and suffixes < 3)
+		local free = (g.type == "Prefix" and prefixes < limit) or (g.type == "Suffix" and suffixes < limit)
 		local gid = g.best and (pool[g.best].mod.group or g.best)
 		if g.best and free and not usedGroup[gid] then
 			local ids = {}

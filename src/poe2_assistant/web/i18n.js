@@ -158,6 +158,9 @@ const TRANSLATIONS = {
     "{skill}: {pct} compared with your {slot}": "{skill}: {pct} gegenüber deinem Item in {slot}", "Attribute requirements not met: {list}": "Attribut-Anforderung nicht erfüllt: {list}",
     "Not calculated by PoB: {list}": "Von PoB nicht berechnet: {list}", "Calculating the crafted item": "Berechne das gecraftete Item",
     "Dagger": "Dolch", "Ring": "Ring", "Shield": "Schild", "Focus": "Fokus", "Quiver": "Köcher",
+    "Jewel": "Juwel", "Now": "Jetzt", "Socket": "Sockel", "Socket near {n}": "Sockel bei {n}", "{n} points for the path": "{n} Punkte Weg",
+    "{skill}: {pct} with this jewel in the socket": "{skill}: {pct} mit diesem Juwel im Sockel",
+    "Includes the {n} passive points on the path to the socket.": "Enthält die {n} Passivpunkte auf dem Weg zum Sockel.",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

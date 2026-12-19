@@ -24,7 +24,8 @@ TOOLS = [
             "name": "craft_mods",
             "description": "Item crafting: which modifiers on a base type gain the most for this build (damage and defence), "
                            "with tier and required item level. Use for questions about crafting, essences or which mods "
-                           "to aim for. Give a slot to use the base of the worn item there, or a base type.",
+                           "to aim for. Give a slot to use the base of the worn item there, or a base type. "
+                           "Jewels: give the base (Ruby, Emerald, Sapphire, Diamond); the best jewel socket is used.",
             "parameters": {
                 "type": "object",
                 "properties": {

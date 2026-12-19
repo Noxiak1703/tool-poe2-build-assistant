@@ -437,7 +437,7 @@ const CRAFT_SORTS = [
   ["Spirit", "Spirit"], ["FireResist", "Fire"], ["ColdResist", "Cold"], ["LightningResist", "Lightning"], ["ChaosResist", "Chaos"],
   ["Evasion", "Evasion"], ["Armour", "Armour"], ["Str", "Strength"], ["Dex", "Dexterity"], ["Int", "Intelligence"], ["MovementSpeed", "Move speed"],
 ];
-const CR = { bases: null, type: "", base: "", ilvl: 82, roll: 1, mods: [], data: null, ev: null, busy: false, sort: "DPS", src: "all", q: "", seq: 0 };
+const CR = { bases: null, type: "", base: "", ilvl: 82, roll: 1, mods: [], data: null, ev: null, busy: false, sort: "DPS", src: "all", q: "", seq: 0, socket: "auto" };
 
 async function loadCraft() {
   if (!S.char) return;
@@ -450,6 +450,14 @@ async function loadCraft() {
 // Highest base of the chosen class that the character can use now (falls back to the first one)
 function pickCraftBase() {
   const list = CR.bases.filter((b) => b.type === CR.type);
+  if (CR.type === "Jewel") {
+    // The jewel of the character's highest attribute (Ruby: Str, Emerald: Dex, Sapphire: Int)
+    const st = S.ov?.stats || {};
+    const top = [["Ruby", st.Str || 0], ["Emerald", st.Dex || 0], ["Sapphire", st.Int || 0]].sort((x, y) => y[1] - x[1])[0][0];
+    CR.base = list.some((b) => b.name === top) ? top : list[0]?.name || "";
+    CR.mods = []; CR.data = null; CR.ev = null;
+    return craftLoad();
+  }
   const lvl = S.ov?.level || 100;
   const ok = list.filter((b) => b.level <= lvl);
   CR.base = (ok.length ? ok[ok.length - 1] : list[0])?.name || "";
@@ -470,7 +478,7 @@ async function craftEval() {
   const seq = ++CR.seq;
   CR.busy = true; renderCraft(); setBusy("Calculating the crafted item", true);
   try {
-    const r = await call(api("craft/evaluate"), { base: CR.base, ilvl: CR.ilvl, mods: CR.mods, roll: CR.roll, rank: true });
+    const r = await call(api("craft/evaluate"), { base: CR.base, ilvl: CR.ilvl, mods: CR.mods, roll: CR.roll, rank: true, slot: CR.socket });
     if (seq === CR.seq) CR.ev = r;
   } catch (e) { if (seq === CR.seq) CR.ev = { error: e.message }; }
   setBusy("Calculating the crafted item", false);
@@ -500,13 +508,16 @@ function renderCraft() {
   const d = CR.data, ev = CR.ev && !CR.ev.error ? CR.ev : null;
   const used = new Set(CR.mods.map((id) => craftTier(id)?.g.key));
   const count = (type) => CR.mods.filter((id) => craftTier(id)?.g.type === type).length;
+  const limit = d?.limit || 3;
+  const isJewel = CR.type === "Jewel";
+  const socketName = (so) => t("Socket near {n}", { n: so.near || so.slot }) + (so.points ? " · " + t("{n} points for the path", { n: so.points }) : "") + (so.worn ? " · " + so.worn : "");
   const rank = new Map((ev?.ranking || []).map((r) => [r.key, r]));
 
   // Chosen modifiers, 3 prefixes and 3 suffixes, each with its tier
   const slotRows = (type) => {
     const ids = CR.mods.filter((id) => craftTier(id)?.g.type === type);
     let h = "";
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < limit; i++) {
       const id = ids[i];
       if (!id) { h += `<div class="cm empty">${t("Free {type}", { type: t(type) })}</div>`; continue; }
       const { g, x } = craftTier(id);
@@ -529,14 +540,18 @@ function renderCraft() {
     const dps = a.DPS ? (b.DPS / a.DPS - 1) * 100 : 0;
     const req = ev.requirements || {};
     const missing = ["str", "dex", "int"].filter((k) => (req[k] || 0) > (S.ov?.stats?.[k[0].toUpperCase() + k.slice(1)] ?? 999));
-    cmp = `<div class="facts"><div class="fact"><span class="dot ${dps >= 0 ? "ok" : "warn"}"></span>${esc(t("{skill}: {pct} compared with your {slot}", { skill: ev.mainSkill || "DPS", pct: pct(dps), slot: t(ev.slot) }))}</div>` +
+    const where = isJewel ? (ev.sockets || []).find((so) => so.slot === ev.slot) : null;
+    cmp = `<div class="facts"><div class="fact"><span class="dot ${dps >= 0 ? "ok" : "warn"}"></span>${esc(isJewel
+        ? t("{skill}: {pct} with this jewel in the socket", { skill: ev.mainSkill || "DPS", pct: pct(dps) })
+        : t("{skill}: {pct} compared with your {slot}", { skill: ev.mainSkill || "DPS", pct: pct(dps), slot: t(ev.slot) }))}</div>` +
+      (ev.pathPoints ? `<div class="fact"><span class="dot warn"></span>${esc(t("Includes the {n} passive points on the path to the socket.", { n: ev.pathPoints }))}</div>` : "") +
       (missing.length ? `<div class="fact"><span class="dot warn"></span>${t("Attribute requirements not met: {list}", { list: missing.map((k) => `${k.toUpperCase()} ${req[k]}`).join(", ") })}</div>` : "") +
       (ev.unsupportedLines?.length ? `<div class="fact"><span class="dot warn"></span>${esc(t("Not calculated by PoB: {list}", { list: ev.unsupportedLines.join("; ") }))}</div>` : "") + `</div>` +
-      `<table class="t" style="margin-top:10px"><tr><th></th><th class="v">${t("Worn")}</th><th class="v">${t("Crafted")}</th><th class="v">${t("Change")}</th></tr>` +
+      `<table class="t" style="margin-top:10px"><tr><th></th><th class="v">${t(isJewel ? "Now" : "Worn")}</th><th class="v">${t("Crafted")}</th><th class="v">${t("Change")}</th></tr>` +
       row("Main skill DPS", "DPS") + row("EHP", "TotalEHP") + row("Life", "Life") + row("Energy shield", "EnergyShield") + row("Mana", "Mana") +
       row("Fire", "FireResist", 0, true) + row("Cold", "ColdResist", 0, true) + row("Lightning", "LightningResist", 0, true) + row("Chaos", "ChaosResist", 0, true) +
       row("Evasion", "Evasion") + row("Armour", "Armour") + row("Spirit", "Spirit") + `</table>` +
-      `<div class="note">${esc(t("Replaces: {item}", { item: typeof ev.replaces === "string" ? t("(empty)") : ev.replaces.name }))}</div>`;
+      (isJewel && where && !where.worn ? "" : `<div class="note">${esc(t("Replaces: {item}", { item: typeof ev.replaces === "string" ? t("(empty)") : ev.replaces.name }))}</div>`);
   } else if (CR.ev?.error) cmp = `<div class="msg err">${esc(CR.ev.error)}</div>`;
 
   // Modifier list with each modifier's gain (best tier at this item level, added to the item so far)
@@ -548,7 +563,7 @@ function renderCraft() {
     groups.sort((a, b) => (craftGain(rank.get(b.key)) ?? -1e9) - (craftGain(rank.get(a.key)) ?? -1e9) || a.label.localeCompare(b.label));
     list = groups.map((g) => {
       const x = g.tiers.find((y) => y.id === g.best);
-      const fits = !used.has(g.key) && count(g.type) < 3;
+      const fits = !used.has(g.key) && count(g.type) < limit;
       const gain = craftGain(rank.get(g.key));
       return `<button class="mod-row ${fits ? "" : "off"}" data-add="${esc(g.best)}" ${fits ? "" : "disabled"}>` +
         `<span class="ml">${x.lines.map(esc).join("<br>")}</span>` +
@@ -564,9 +579,10 @@ function renderCraft() {
       `<label>${t("Base type")}<select id="crBase">${bases.map((b) => `<option value="${esc(b.name)}" ${b.name === CR.base ? "selected" : ""}>${esc(b.name)} · ${t("Lv")} ${b.level}</option>`).join("")}</select></label>` +
       `<div class="line"><label>${t("Item level")}<input type="number" id="crIlvl" min="1" max="100" value="${CR.ilvl}" style="width:90px"></label>` +
       `<label>${t("Rolls")}<select id="crRoll"><option value="1" ${CR.roll === 1 ? "selected" : ""}>${t("Highest")}</option><option value="0.5" ${CR.roll === 0.5 ? "selected" : ""}>${t("Middle")}</option><option value="0" ${CR.roll === 0 ? "selected" : ""}>${t("Lowest")}</option></select></label></div>` +
+      (isJewel && ev?.sockets ? `<label>${t("Socket")}<select id="crSocket">${ev.sockets.map((so) => `<option value="${esc(so.slot)}" ${so.slot === ev.slot ? "selected" : ""}>${esc(socketName(so))}</option>`).join("")}</select></label>` : "") +
       (d?.implicit ? `<div class="note">${t("Implicit")}: ${esc(d.implicit)}</div>` : "") +
     `</div></section>` +
-    `<section class="panel c-item"><h2>${t("Your item")}<span class="sub">${CR.busy ? `<span class="dot busy"></span>` : ""}${count("Prefix")}/3 ${t("Prefix")} · ${count("Suffix")}/3 ${t("Suffix")}</span></h2>` +
+    `<section class="panel c-item"><h2>${t("Your item")}<span class="sub">${CR.busy ? `<span class="dot busy"></span>` : ""}${count("Prefix")}/${limit} ${t("Prefix")} · ${count("Suffix")}/${limit} ${t("Suffix")}</span></h2>` +
       `<div class="cm-head">${t("Prefixes")}</div>${slotRows("Prefix")}<div class="cm-head">${t("Suffixes")}</div>${slotRows("Suffix")}` +
       `<div class="line" style="margin-top:10px"><button class="btn small" id="crCopy" ${ev ? "" : "disabled"}>${t("Copy item text")}</button>` +
       `<button class="btn small ghost" id="crClear" ${CR.mods.length ? "" : "disabled"}>${t("Clear")}</button></div>${cmp}</section></div>` +
@@ -576,7 +592,8 @@ function renderCraft() {
       `<select id="crSort" aria-label="${t("Sort by")}">${CRAFT_SORTS.map(([k, l]) => `<option value="${k}" ${k === CR.sort ? "selected" : ""}>${t("Sort: {by}", { by: t(l) })}</option>`).join("")}</select></div>` +
       `<div class="mod-list">${list}</div></section></div>`;
 
-  $("crType").onchange = (e) => { CR.type = e.target.value; pickCraftBase(); };
+  $("crType").onchange = (e) => { CR.type = e.target.value; CR.socket = "auto"; pickCraftBase(); };
+  if ($("crSocket")) $("crSocket").onchange = (e) => { CR.socket = e.target.value; craftEval(); };
   $("crBase").onchange = (e) => { CR.base = e.target.value; CR.mods = []; CR.ev = null; craftLoad(); };
   $("crIlvl").onchange = (e) => { CR.ilvl = Math.max(1, Math.min(100, Number(e.target.value) || 82)); craftLoad(); };
   $("crRoll").onchange = (e) => { CR.roll = Number(e.target.value); craftEval(); };
