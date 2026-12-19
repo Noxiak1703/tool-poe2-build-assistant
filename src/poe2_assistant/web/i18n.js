@@ -67,7 +67,7 @@ const TRANSLATIONS = {
     "Skill": "Skill", "Calculate": "Berechnen", "Takes about half a minute.": "Dauert etwa eine halbe Minute.",
     "Trying every compatible support in Path of Building…": "Probiere jeden passenden Support in Path of Building …",
     "Current supports": "Jetzige Supports", "of the damage is lost without it": "des Schadens fehlen ohne ihn",
-    "Best swaps": "Beste Tausche", "for {gem}": "statt {gem}", "up to ": "bis zu ", "tier {n}": "Stufe {n}",
+    "Best swaps": "Beste Tausche", "for {gem}": "statt {gem}", "up to ": "bis zu ", "tier {n}": "Tier {n}",
     "No swap gains damage.": "Kein Tausch bringt mehr Schaden.", "Add if you have a free socket": "Zusätzlich, falls ein Sockel frei ist",
     "same family as {gem}": "gleiche Familie wie {gem}", "used in {list}": "steckt in {list}",
     "PoB counts this bonus as if always active. Gem text (English): {text}": "PoB zählt den Bonus, als wäre er immer aktiv. Gem-Text (Englisch): {text}",
