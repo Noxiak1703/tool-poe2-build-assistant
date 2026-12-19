@@ -483,17 +483,27 @@ async function sendChat() {
     wait.querySelector(".tl").textContent = `${step || t("Thinking…")} · ${fmt((Date.now() - started) / 1000, 0)} s`;
   };
   let step = ""; label(step);
+  // Live view: the answer text appears in its own bubble above the progress line while it is written
+  let live = null, polling = false;
   const tick = setInterval(async () => {
+    if (polling) return;
+    polling = true;
     try {
       const st = await call(api("chat/status"));
       const s = stepText((st.steps || []).slice(-1)[0]);
       if (s) step = s;
+      if (st.partial) {
+        if (!live) { live = document.createElement("div"); live.className = "m assistant live"; $("chatLog").insertBefore(live, wait); }
+        if (live.textContent !== st.partial) { live.textContent = st.partial; step = t("Writing…"); scrollChat(); }
+      } else if (live) { live.remove(); live = null; }
     } catch {}
+    polling = false;
     label(step);
-  }, 1000);
+  }, 300);
   setBusy("The assistant is answering", true);
   try {
     const r = await call(api("chat"), { message: text });
+    clearInterval(tick); live?.remove();
     wait.remove(); chatMsg("assistant", r.answer, [...(r.steps || []), `${fmt(r.seconds, 0)} s`]);
     if (r.steps?.some((s) => /plan_entry/.test(s))) loadPlan();
   } catch (e) { wait.className = "m assistant err"; wait.textContent = e.message; }

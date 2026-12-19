@@ -92,10 +92,19 @@ def from_trade_site(block: str) -> str | None:
                       "--------", *mods])
 
 
+def visible(text: str) -> str:
+    """The part of a streamed answer that is meant for the user (without reasoning in <think> tags)."""
+    if "</think>" in text:
+        return text.split("</think>", 1)[1].lstrip()
+    return "" if text.lstrip().startswith("<think>") else text
+
+
 class Assistant:
     def __init__(self, ollama_url: str, model: str, toolbox: Toolbox, notes: str = "", language: str = "English",
-                 log=print):
+                 log=print, on_text=None):
         self.url = ollama_url
+        # Called with the answer text so far while it streams in (for the live view in the browser)
+        self.on_text = on_text or (lambda text: None)
         self.model = model
         self.toolbox = toolbox
         self.log = log
@@ -105,15 +114,32 @@ class Assistant:
         self.messages = [{"role": "system", "content": system}]
 
     def _chat(self) -> dict:
-        body = {"model": self.model, "messages": self.messages, "tools": TOOLS, "stream": False, "think": True,
+        # Streamed: Ollama sends one JSON line per piece; the text is passed on to on_text as it grows
+        body = {"model": self.model, "messages": self.messages, "tools": TOOLS, "stream": True, "think": True,
                 "options": {"num_ctx": 32768}}
         req = urllib.request.Request(self.url + "/api/chat", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
+        content, calls = "", []
+        self.on_text("")
         try:
             with urllib.request.urlopen(req, timeout=900) as r:
-                return json.load(r)["message"]
+                for line in r:
+                    if not line.strip():
+                        continue
+                    part = json.loads(line)
+                    if part.get("error"):
+                        raise RuntimeError(f"Ollama: {part['error']}")
+                    m = part.get("message") or {}
+                    calls += m.get("tool_calls") or []
+                    if m.get("content"):
+                        content += m["content"]
+                        if not calls:
+                            self.on_text(visible(content))
+                    if part.get("done"):
+                        break
         except urllib.error.URLError as e:
             raise RuntimeError(f"Cannot reach Ollama at {self.url}. Is Ollama running? {e}") from None
+        return {"content": content, "tool_calls": calls}
 
     def ask(self, text: str) -> str:
         question, items = extract_items(text)

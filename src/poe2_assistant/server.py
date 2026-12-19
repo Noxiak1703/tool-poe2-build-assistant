@@ -49,7 +49,8 @@ class Character:
         self.mtime = os.path.getmtime(self.xml)
         self.toolbox = Toolbox(self.cfg.pob_path, self.xml, self.folder)
         self.assistant = Assistant(self.cfg.ollama_url, self.cfg.model, self.toolbox, read_notes(self.folder),
-                                   language=self.cfg.language, log=self._log)
+                                   language=self.cfg.language, log=self._log, on_text=self._partial)
+        self.chat_partial = ""
         self.cache = {}
         self.chat_log: list[str] = []
 
@@ -58,6 +59,9 @@ class Character:
         if xml != self.xml or os.path.getmtime(xml) != self.mtime:
             self._reset()
         return self
+
+    def _partial(self, text: str) -> None:
+        self.chat_partial = text
 
     def _log(self, line: str) -> None:
         self.chat_log.append(line)
@@ -184,7 +188,7 @@ def make_handler(app: App):
                 if what == "chat":
                     return {"messages": [m for m in c.assistant.messages if m["role"] in ("user", "assistant") and m.get("content")]}
                 if what == "chat/status":  # progress while an answer is being worked out
-                    return {"busy": c.chat_lock.locked(), "steps": list(c.chat_log)}
+                    return {"busy": c.chat_lock.locked(), "steps": list(c.chat_log), "partial": c.chat_partial}
             if method == "POST":
                 body = self._body()
                 if what == "compare":
@@ -209,6 +213,7 @@ def make_handler(app: App):
                         raise ValueError("The assistant is still busy with an earlier message. Try again in a moment.")
                     try:
                         c.chat_log = []
+                        c.chat_partial = ""
                         t = time.time()
                         answer = c.assistant.ask(msg)
                         return {"answer": answer, "steps": c.chat_log, "seconds": round(time.time() - t, 1)}

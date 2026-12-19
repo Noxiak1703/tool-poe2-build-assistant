@@ -147,6 +147,7 @@ const TRANSLATIONS = {
     "Endgame": "Endgame", "PoE2 1.0 quest list (PoB's own list is outdated after Act 4).": "Quest-Liste von PoE2 1.0 (PoBs eigene Liste ist nach Akt 4 veraltet).",
     "Trade": "Handel", "Open the official PoE2 trade site in a new tab": "Offizielle PoE2-Handelsseite in neuem Tab öffnen",
     "{res} {v} % ({n} missing)": "{res} {v} % ({n} fehlen)",
+    "Writing…": "Schreibt …",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",
