@@ -431,6 +431,68 @@ function renderQuests() {
   }));
 }
 
+/* Crafting omens and what they do. Effect texts from poe2db.tw/us/Omen (read 2026-12-19); each one
+   changes the next use of one currency while the omen is in the inventory. PoB has no omen data. */
+const OMENS = [
+  ["Omen of Whittling", "Chaos Orb", "your next Chaos Orb will remove the lowest level modifier", "Nächster Chaos Orb entfernt den Mod mit dem niedrigsten Level"],
+  ["Omen of Sinistral Erasure", "Chaos Orb", "your next Chaos Orb will remove only prefix modifiers", "Nächster Chaos Orb entfernt nur Prefixe"],
+  ["Omen of Dextral Erasure", "Chaos Orb", "your next Chaos Orb will remove only suffix modifiers", "Nächster Chaos Orb entfernt nur Suffixe"],
+  ["Omen of Sinistral Alchemy", "Orb of Alchemy", "your next Orb of Alchemy will result in the maximum number of prefix modifiers", "Nächster Orb of Alchemy ergibt die größtmögliche Zahl an Prefixen"],
+  ["Omen of Dextral Alchemy", "Orb of Alchemy", "your next Orb of Alchemy will result in the maximum number of suffix modifiers", "Nächster Orb of Alchemy ergibt die größtmögliche Zahl an Suffixen"],
+  ["Omen of Sinistral Coronation", "Regal Orb", "your next Regal Orb will add only prefix modifiers", "Nächster Regal Orb fügt nur Prefixe hinzu"],
+  ["Omen of Dextral Coronation", "Regal Orb", "your next Regal Orb will add only suffix modifiers", "Nächster Regal Orb fügt nur Suffixe hinzu"],
+  ["Omen of Homogenising Coronation", "Regal Orb", "your next Regal Orb will add a Modifier of the same type as an existing Modifier on the Item", "Nächster Regal Orb fügt einen Mod desselben Typs wie ein vorhandener hinzu"],
+  ["Omen of Greater Exaltation", "Exalted Orb", "your next Exalted Orb will add two random modifiers", "Nächster Exalted Orb fügt zwei zufällige Mods hinzu"],
+  ["Omen of Sinistral Exaltation", "Exalted Orb", "your next Exalted Orb will add only prefix modifiers", "Nächster Exalted Orb fügt nur Prefixe hinzu"],
+  ["Omen of Dextral Exaltation", "Exalted Orb", "your next Exalted Orb will add only suffix modifiers", "Nächster Exalted Orb fügt nur Suffixe hinzu"],
+  ["Omen of Homogenising Exaltation", "Exalted Orb", "your next Exalted Orb will add a Modifier of the same type as an existing Modifier on the Item", "Nächster Exalted Orb fügt einen Mod desselben Typs wie ein vorhandener hinzu"],
+  ["Omen of Catalysing Exaltation", "Exalted Orb", "your next Exalted Orb will consume all Catalyst Quality to increase the chance of the corresponding type of Modifier", "Nächster Exalted Orb verbraucht die Katalysator-Qualität und erhöht die Chance auf den passenden Mod-Typ"],
+  ["Omen of Greater Annulment", "Orb of Annulment", "your next Orb of Annulment will remove two modifiers", "Nächster Orb of Annulment entfernt zwei Mods"],
+  ["Omen of Sinistral Annulment", "Orb of Annulment", "your next Orb of Annulment will remove only prefix modifiers", "Nächster Orb of Annulment entfernt nur Prefixe"],
+  ["Omen of Dextral Annulment", "Orb of Annulment", "your next Orb of Annulment will remove only suffix modifiers", "Nächster Orb of Annulment entfernt nur Suffixe"],
+  ["Omen of Light", "Orb of Annulment", "your next Orb of Annulment will remove only Desecrated modifiers", "Nächster Orb of Annulment entfernt nur Desecrated-Mods"],
+  ["Omen of the Blessed", "Divine Orb", "your next Divine Orb will only reroll Implicit Modifiers", "Nächster Divine Orb würfelt nur die impliziten Mods neu"],
+  ["Omen of Sanctification", "Divine Orb", "your next Divine Orb used on a Rare item will Sanctify it", "Nächster Divine Orb auf einem seltenen Item macht es Sanctified"],
+  ["Omen of Corruption", "Vaal Orb", "your next Vaal Orb will always result in change", "Nächster Vaal Orb verändert das Item immer"],
+  ["Omen of Chance", "Orb of Chance", "your next Orb of Chance will not destroy the Item", "Nächster Orb of Chance zerstört das Item nicht"],
+  ["Omen of the Ancients", "Orb of Chance", "your next Orb of Chance will upgrade the Item to a random Unique of the same Item Class", "Nächster Orb of Chance macht das Item zu einem zufälligen Unique derselben Klasse"],
+  ["Omen of Sinistral Crystallisation", "Essence", "your next Alloy, Perfect or Corrupted Essence will remove only Prefix modifiers", "Nächste Alloy-, Perfect- oder Corrupted-Essenz entfernt nur Prefixe"],
+  ["Omen of Dextral Crystallisation", "Essence", "your next Alloy, Perfect or Corrupted Essence will remove only Suffix modifiers", "Nächste Alloy-, Perfect- oder Corrupted-Essenz entfernt nur Suffixe"],
+  ["Omen of Sinistral Necromancy", "Desecration", "your next Desecration attempt will add only prefix modifiers", "Nächste Desecration fügt nur Prefixe hinzu"],
+  ["Omen of Dextral Necromancy", "Desecration", "your next Desecration attempt will add only suffix modifiers", "Nächste Desecration fügt nur Suffixe hinzu"],
+  ["Omen of the Sovereign", "Desecration", "your next Weapon or Jewellery Desecration attempt will guarantee a random Ulaman modifier", "Nächste Desecration auf Waffe oder Schmuck garantiert einen Ulaman-Mod"],
+  ["Omen of the Liege", "Desecration", "your next Weapon or Jewellery Desecration attempt will guarantee a random Amanamu modifier", "Nächste Desecration auf Waffe oder Schmuck garantiert einen Amanamu-Mod"],
+  ["Omen of the Blackblooded", "Desecration", "your next Weapon or Jewellery Desecration attempt will guarantee a random Kurgal modifier", "Nächste Desecration auf Waffe oder Schmuck garantiert einen Kurgal-Mod"],
+  ["Omen of Abyssal Echoes", "Desecration", "the next time you reveal Desecrated modifiers you can reroll the options once", "Beim nächsten Aufdecken von Desecrated-Mods kannst du die Auswahl einmal neu würfeln"],
+  ["Omen of Putrefaction", "Desecration", "your next Desecration attempt will replace all modifiers on the item (up to 6 unrevealed modifiers; the item becomes corrupted)", "Nächste Desecration ersetzt alle Mods (bis zu 6 unaufgedeckte, das Item wird corrupted)"],
+].map(([name, currency, en, de]) => ({ name, currency, en, de }));
+const omen = (name) => OMENS.find((o) => o.name === name);
+const omenText = (o) => (LANG === "de" ? o.de : o.en);
+
+// Omens that fit the item as it is now: which side still has room, what could be removed
+function omenHints(prefixes, suffixes, limit, hasDesecrated) {
+  const freeP = limit - prefixes, freeS = limit - suffixes, n = prefixes + suffixes, out = [];
+  const add = (name, why) => out.push({ o: omen(name), why });
+  if (n === 0) {
+    add("Omen of Sinistral Alchemy", t("Start with as many prefixes as possible"));
+    add("Omen of Dextral Alchemy", t("Start with as many suffixes as possible"));
+  }
+  if (freeP > 0 && freeS === 0) add("Omen of Sinistral Exaltation", t("Your suffixes are full: the next Exalted Orb can only hit a free prefix"));
+  if (freeS > 0 && freeP === 0) add("Omen of Dextral Exaltation", t("Your prefixes are full: the next Exalted Orb can only hit a free suffix"));
+  if (freeP > 0 && freeS > 0 && n > 0) {
+    add("Omen of Sinistral Exaltation", t("Aim the next Exalted Orb at a prefix"));
+    add("Omen of Dextral Exaltation", t("Aim the next Exalted Orb at a suffix"));
+  }
+  if (freeP + freeS >= 2 && n > 0) add("Omen of Greater Exaltation", t("Two free modifier slots: two modifiers with one Exalted Orb"));
+  if (hasDesecrated) add("Omen of Light", t("Removes only the desecrated modifier, the others stay"));
+  if (prefixes > 0 && suffixes > 0) {
+    add("Omen of Sinistral Annulment", t("To remove a bad prefix without touching the suffixes"));
+    add("Omen of Dextral Annulment", t("To remove a bad suffix without touching the prefixes"));
+  }
+  if (n > 0) add("Omen of Whittling", t("A Chaos Orb then replaces the lowest level modifier"));
+  return out;
+}
+
 /* ---------- Crafting: build an item from PoB's modifier data, see what each modifier is worth ---------- */
 const CRAFT_SORTS = [
   ["DPS", "Main skill damage"], ["TotalEHP", "EHP"], ["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana", "Mana"],
@@ -544,7 +606,7 @@ function renderCraft() {
       if (!id) { h += `<div class="cm empty">${t("Free {type}", { type: t(type) })}</div>`; continue; }
       const { g, x } = craftTier(id);
       const tiers = g.tiers.filter((y) => y.level <= CR.ilvl);
-      h += `<div class="cm"><div class="ml">${x.lines.map(esc).join("<br>")}<span class="src ${g.source}">${t(g.source)}${x.essence ? " · " + esc(x.essence) : ""}</span></div>` +
+      h += `<div class="cm"><div class="ml">${x.lines.map(esc).join("<br>")}<span class="src ${g.source}">${t(g.source)}</span>${x.essences ? `<span class="ess">${esc(t("Essence: {list}", { list: x.essences.join(", ") }))}</span>` : ""}</div>` +
         `<select data-tier="${esc(id)}" aria-label="${t("Tier")}">${tiers.map((y) => `<option value="${esc(y.id)}" ${y.id === id ? "selected" : ""}>T${y.tier} · ${t("Lv")} ${y.level}</option>`).join("")}</select>` +
         `<button class="btn icon small" data-del="${esc(id)}" aria-label="${t("Remove")}" title="${t("Remove")}">×</button></div>`;
     }
@@ -571,6 +633,20 @@ function renderCraft() {
         }).join("") + `</select></div>`;
     }
     return h;
+  }
+
+  // Omens: the ones that fit the item now, and all crafting omens to look up (not for magic flasks and charms)
+  function omenPanel() {
+    if (!d || d.error || limit < 2) return "";
+    const hasDes = CR.mods.some((id) => craftTier(id)?.g.source === "desecrated");
+    const hints = omenHints(count("Prefix"), count("Suffix"), limit, hasDes);
+    const row = (o, why) => `<div class="omen"><div class="n">${esc(o.name)}<span class="cur">${esc(o.currency)}</span></div><div class="d">${esc(omenText(o))}</div>${why ? `<div class="why">${esc(why)}</div>` : ""}</div>`;
+    const byCur = [...new Set(OMENS.map((o) => o.currency))];
+    return `<section class="panel c-omen"><h2>${t("Omens")}<span class="sub">${t("Fit your item now")}</span></h2>` +
+      (hints.length ? hints.map((h) => row(h.o, h.why)).join("") : `<div class="note">${t("No omen fits this item right now.")}</div>`) +
+      `<details class="omen-all"><summary>${t("All crafting omens")}</summary>` +
+      byCur.map((c) => `<div class="cm-head">${esc(c)}</div>` + OMENS.filter((o) => o.currency === c).map((o) => row(o)).join("")).join("") +
+      `<div class="note">${t("Effects from poe2db.tw. Omens change only which modifiers a currency can hit, not the chances of each modifier; PoB has no roll weights.")}</div></details></section>`;
   }
 
   // Comparison with the worn item
@@ -600,11 +676,17 @@ function renderCraft() {
       (isJewel && where && !where.worn ? "" : `<div class="note">${esc(t("Replaces: {item}", { item: typeof ev.replaces === "string" ? t("(empty)") : ev.replaces.name }))}</div>`);
   } else if (CR.ev?.error) cmp = `<div class="msg err">${esc(CR.ev.error)}</div>`;
 
+  // Essences that give a modifier of this group (the best tier an essence gives, with its essence)
+  const essOf = (g) => {
+    const x = g.tiers.find((y) => y.essences);
+    return x ? t("Essence: {list}", { list: x.essences.slice(-1)[0] + (x.tier > 1 ? ` (T${x.tier})` : "") }) : "";
+  };
+
   // Modifier list with each modifier's gain (best tier at this item level, added to the item so far)
   let list = "";
   if (d && !d.error) {
     const q = CR.q.trim().toLowerCase();
-    const groups = d.groups.filter((g) => g.best && (CR.src === "all" || g.source === CR.src) &&
+    const groups = d.groups.filter((g) => g.best && (CR.src === "all" || g.source === CR.src || (CR.src === "essence" && g.tiers.some((y) => y.essences))) &&
       (!q || g.tiers.some((x) => x.lines.join(" ").toLowerCase().includes(q))));
     groups.sort((a, b) => (craftGain(rank.get(b.key)) ?? -1e9) - (craftGain(rank.get(a.key)) ?? -1e9) || a.label.localeCompare(b.label));
     list = groups.map((g) => {
@@ -613,7 +695,8 @@ function renderCraft() {
       const gain = craftGain(rank.get(g.key));
       return `<button class="mod-row ${fits ? "" : "off"}" data-add="${esc(g.best)}" ${fits ? "" : "disabled"}>` +
         `<span class="ml">${x.lines.map(esc).join("<br>")}</span>` +
-        `<span class="meta">${t(g.type)} · <span class="src ${g.source}">${t(g.source)}</span> · T${x.tier}/${g.tiers.length} · ${t("Lv")} ${x.level}</span>` +
+        `<span class="meta">${t(g.type)} · <span class="src ${g.source}">${t(g.source)}</span> · T${x.tier}/${g.tiers.length} · ${t("Lv")} ${x.level}` +
+          (essOf(g) ? ` · <span class="ess">${esc(essOf(g))}</span>` : "") + `</span>` +
         `<span class="gain ${gain > 0 ? "pos" : gain < 0 ? "neg" : "muted"}">${fits && gain ? craftGainText(gain) : ""}</span></button>`;
     }).join("") || `<div class="msg">${t("No modifiers found.")}</div>`;
   } else if (d?.error) list = `<div class="msg err">${esc(d.error)}</div>`;
@@ -632,7 +715,7 @@ function renderCraft() {
     `<section class="panel c-item"><h2>${t("Your item")}<span class="sub">${CR.busy ? `<span class="dot busy"></span>` : ""}${count("Prefix")}/${limit} ${t("Prefix")} · ${count("Suffix")}/${limit} ${t("Suffix")}</span></h2>` +
       `<div class="cm-head">${t("Prefixes")}</div>${slotRows("Prefix")}<div class="cm-head">${t("Suffixes")}</div>${slotRows("Suffix")}` + socketRows() +
       `<div class="line" style="margin-top:10px"><button class="btn small" id="crCopy" ${ev ? "" : "disabled"}>${t("Copy item text")}</button>` +
-      `<button class="btn small ghost" id="crClear" ${CR.mods.length ? "" : "disabled"}>${t("Clear")}</button></div>${cmp}</section></div>` +
+      `<button class="btn small ghost" id="crClear" ${CR.mods.length ? "" : "disabled"}>${t("Clear")}</button></div>${cmp}</section>` + omenPanel() + `</div>` +
     `<section class="panel c-mods"><h2>${t("Modifiers")}<span class="sub">${t("Gain of the best tier at this item level")}</span></h2>` +
       `<div class="line mod-filter"><input type="text" id="crQ" placeholder="${t("Search")}" value="${esc(CR.q)}">` +
       `<select id="crSrc" aria-label="${t("Source")}">${["all", "natural", "essence", "desecrated"].map((x) => `<option value="${x}" ${x === CR.src ? "selected" : ""}>${t(x === "all" ? "All sources" : x)}</option>`).join("")}</select>` +

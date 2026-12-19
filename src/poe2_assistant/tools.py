@@ -247,7 +247,7 @@ def condense_craft(mods: dict, r: dict) -> dict:
         t = next(t for t in g["tiers"] if t["id"] == x["id"])
         d = x["delta"]
         res = {k.removesuffix("Resist"): v for k, v in d.items() if k in ("FireResist", "ColdResist", "LightningResist", "ChaosResist")}
-        return {"modifier": " / ".join(t["lines"]), "type": g["type"], "source": g["source"] + (f" ({t['essence']})" if t.get("essence") else ""),
+        return {"modifier": " / ".join(t["lines"]), "type": g["type"], "source": g["source"] + (f" (essence: {', '.join(t['essences'])})" if t.get("essences") else ""),
                 "tier": t["tier"], "needs_item_level": t["level"],
                 "main_skill_damage_percent": x["dpsPercent"], "ehp_percent": x["ehpPercent"],
                 **({"life": d["Life"]} if "Life" in d else {}), **({"resistances": res} if res else {})}

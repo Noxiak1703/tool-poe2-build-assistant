@@ -100,11 +100,12 @@ local function modPool()
 		local mod = id and (data.itemMods.Item[id] or data.itemMods.Exclusive[id])
 		if mod and (mod.type == "Prefix" or mod.type == "Suffix") then
 			local e = pool[id]
-			if e then
-				e.essence = ess.name
-			else
-				pool[id] = { mod = mod, source = "essence", essence = ess.name }
+			if not e then
+				e = { mod = mod, source = "essence" }
+				pool[id] = e
 			end
+			e.essences = e.essences or {}
+			e.essences[#e.essences + 1] = { name = ess.name, level = ess.tierLevel or 0 }
 		end
 	end
 	return pool
@@ -131,9 +132,17 @@ local function groups()
 			list[#list + 1] = g
 		end
 		g.tiers[#g.tiers + 1] = { id = id, level = e.mod.level or 1, lines = lines(e.mod), affix = e.mod.affix,
-			essence = e.essence, tags = e.mod.modTags }
+			essences = e.essences, tags = e.mod.modTags }
 	end
 	for _, g in ipairs(list) do
+		for _, t in ipairs(g.tiers) do
+			if t.essences then
+				table.sort(t.essences, function(a, b) return a.level < b.level end)
+				local names = {}
+				for i, e in ipairs(t.essences) do names[i] = e.name end
+				t.essences = names
+			end
+		end
 		table.sort(g.tiers, function(a, b) return a.level > b.level end)
 		for i, t in ipairs(g.tiers) do t.tier = i end
 		-- Best tier this item level can roll
