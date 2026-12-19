@@ -136,6 +136,24 @@ class CondensePassives(unittest.TestCase):
         self.assertEqual(out["summary"], "Removing Moment of Truth frees 3 points: DPS -10.1 %, EHP +0.0 %")
 
 
+class CondenseJewel(unittest.TestCase):
+    def test_socket_lines(self):
+        r = {"kind": "jewel", "item": {"name": "Ruby of Potency"}, "mainSkill": "Stab", "unsupportedLines": [], "maxPoints": 4,
+             "options": [
+                 {"nodeId": 32671, "near": "Conservative Casting", "allocated": False, "points": 1,
+                  "dpsPercent": 2.2, "ehpPercent": 0, "jewelDpsPercent": 2.2, "jewelEhpPercent": 0},
+                 {"nodeId": 100, "near": "Shadewalk", "allocated": True, "points": 0, "replaces": {"name": "Old Gem"},
+                  "dpsPercent": 1.0, "ehpPercent": -0.5, "jewelDpsPercent": 1.0, "jewelEhpPercent": -0.5},
+             ]}
+        out = condense_comparison(r)
+        self.assertEqual(out["kind"], "jewel")
+        self.assertEqual(out["sockets_best_first"][0],
+                         "Socket near Conservative Casting (node 32671, 1 point for the path): DPS +2.2 %, EHP +0.0 % "
+                         "(jewel alone: DPS +2.2 %, EHP +0.0 %)")
+        self.assertEqual(out["sockets_best_first"][1],
+                         "Socket near Shadewalk (node 100, already allocated, replaces Old Gem): DPS +1.0 %, EHP -0.5 %")
+
+
 class CondenseGems(unittest.TestCase):
     def setUp(self):
         self.r = {

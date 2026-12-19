@@ -44,6 +44,11 @@ const TRANSLATIONS = {
     "All resistances at max": "Alle Widerstände am Maximum", "Resistance": "Widerstand", "Before": "Vorher", "After": "Nachher",
     "Other changes": "Weitere Änderungen", "Before → after": "Vorher → nachher", "Change": "Änderung",
     "Damage of all skills": "Schaden aller Skills", "(empty)": "(leer)",
+    "jewel sockets, compared on {skill}": "Juwelensockel, verglichen mit {skill}",
+    "No jewel socket is allocated or within {n} points.": "Kein Juwelensockel ist verteilt oder höchstens {n} Punkte entfernt.",
+    "Socket": "Sockel", "Cost": "Kosten", "near {notable}": "neben {notable}", "allocated, empty": "verteilt, leer",
+    "jewel alone": "Juwel allein", "Show in tree": "Im Baum zeigen",
+    "Unallocated sockets include the passives on the path to them.": "Bei unverteilten Sockeln sind die Passivpunkte auf dem Weg mitgerechnet.",
     "Weapon 1": "Waffe 1", "Weapon 2": "Waffe 2", "Helmet": "Helm", "Body Armour": "Brust", "Gloves": "Handschuhe",
     "Boots": "Stiefel", "Amulet": "Amulett", "Ring 1": "Ring 1", "Ring 2": "Ring 2", "Belt": "Gürtel",
     // Stat names

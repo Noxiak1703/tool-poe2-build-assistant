@@ -164,7 +164,8 @@ def make_handler(app: App):
                         raise ValueError("Paste an item text first.")
                     with c.lock:
                         r = pob.compare_item(c.cfg.pob_path, c.xml, text, str(body.get("slot") or "auto"))
-                    return condense_comparison(r)
+                    # Jewels: the UI shows the sockets itself, so it gets the structured result
+                    return r if r.get("kind") == "jewel" else condense_comparison(r)
                 if what == "plan":
                     op = body.pop("op", "")
                     if op not in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):

@@ -5,13 +5,14 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.5). Build overview, item comparison, passive points, support gems, the upgrade plan and a browser UI with the passive tree work.
+> Status: early development (version 0.6). Build overview, item comparison, passive points, support gems, the upgrade plan and a browser UI with the passive tree work.
 
 ## Purpose
 
 For players who want to make build decisions with real numbers without operating PoB by hand every time:
 
 - Paste an item from the game → comparison with the equipped item (damage per skill, life, EHP, resistances, attributes) → recommendation
+- Paste a jewel → tried in every jewel socket of the passive tree that is allocated or a few points away (path included)
 - Summarise the build and point out weaknesses
 - Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
 - Support gems: what each current support of a skill is worth, which supports would add the most, and the best swap for the weakest one
@@ -58,7 +59,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
 | `src/poe2_assistant/server.py` | Local web server for the browser UI and its JSON API |
 | `src/poe2_assistant/web/` | Browser UI (plain HTML, CSS and JavaScript, no build step) |
-| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua`, `gems.lua`, `tree.lua` |
+| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua` |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
 | `tests/` | Tests that need neither PoB nor Ollama |
 | `config.example.toml` | Example configuration (contains no credentials) |
@@ -134,7 +135,7 @@ poe2-assistant --ask "Summarise my build briefly."
 - Support gems **without a gem tier** in PoB's data are listed separately and never recommended directly: some no longer exist in the live game (e.g. Bleed I-IV), others are lineage supports that only drop.
 - Supports with a **usage condition** (e.g. Hit and Run: only after moving a distance) are shown as "up to": PoB counts their bonus as if always active.
 - All numbers use the conditions set in the build's **Configuration tab** in PoB; the Gems view lists them.
-- There is **no tool for jewels** yet (jewel sockets in the passive tree).
+- **Jewels:** unallocated sockets up to 4 points away are tried; their numbers include the passives on the path.
 - "If added" assumes a free support socket in the skill gem; the tool does not check how many sockets the gem has.
 - The gem rating takes about half a minute, because every candidate needs a full recalculation.
 - **Making a plan** relies on the language model's judgement. With `qwen3:30b` the tool's numbers are reliable, but the model's own priorities are not always sensible (in a test it put chaos resistance first and made up a search value). Best results: ask for specific comparisons first, then tell it which entries to save.

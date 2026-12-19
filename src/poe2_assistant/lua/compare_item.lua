@@ -11,6 +11,11 @@ if not item.base then
 	C.emit({ error = "PoB could not read the item (unknown base type). Copy the full item text from the game (Ctrl+C while hovering the item)." })
 	return
 end
+if item.type == "Jewel" then
+	-- Jewels go into passive tree sockets; the caller runs jewels.lua instead
+	C.emit({ isJewel = true })
+	return
+end
 item:NormaliseQuality()
 item:BuildModList()
 

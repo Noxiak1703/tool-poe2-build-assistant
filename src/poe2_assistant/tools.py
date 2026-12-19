@@ -24,15 +24,17 @@ TOOLS = [
             "name": "compare_item",
             "description": "Equips an item the user pasted in Path of Building as a trial and returns how damage, life, "
                            "EHP, resistances and attributes change compared to the current item. "
-                           "For rings and one-handed weapons both slots are checked.",
+                           "For rings and one-handed weapons both slots are checked. "
+                           "A jewel is tried in the jewel sockets of the passive tree instead (allocated ones and those "
+                           "within a few points, path included).",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "item_nr": {"type": "integer", "description": "Number of the pasted item, e.g. 1 for [Item 1]"},
                     "slot": {"type": "string",
                              "description": "Only set this if the user explicitly names a slot "
-                                            "('Weapon 1', 'Ring 2', 'Helmet' ...). Otherwise leave it out: "
-                                            "then all matching slots are compared."},
+                                            "('Weapon 1', 'Ring 2', 'Helmet' ...) or, for a jewel, a socket node id. "
+                                            "Otherwise leave it out: then all matching slots are compared."},
                 },
                 "required": ["item_nr"],
             },
@@ -212,7 +214,35 @@ def condense_overview(r: dict) -> dict:
     return out
 
 
+def condense_jewel(r: dict) -> dict:
+    if "error" in r:
+        return r
+    opts = []
+    for o in r.get("options") or []:
+        if "error" in o:
+            opts.append(f"Socket near {o.get('near')} (node {o['nodeId']}): {o['error']}")
+            continue
+        where = (f"Socket near {o.get('near')} (node {o['nodeId']}, "
+                 + ("already allocated" if o["allocated"] else f"{o['points']} point{'s' if o['points'] != 1 else ''} for the path")
+                 + (f", replaces {o['replaces']['name']}" if o.get("replaces") else ", empty" if o["allocated"] else "") + ")")
+        line = f"{where}: DPS {o['dpsPercent']:+.1f} %, EHP {o['ehpPercent']:+.1f} %"
+        if not o["allocated"]:
+            line += f" (jewel alone: DPS {o['jewelDpsPercent']:+.1f} %, EHP {o['jewelEhpPercent']:+.1f} %)"
+        opts.append(line)
+    return {
+        "kind": "jewel",
+        "item": r.get("item"),
+        "main_skill": r.get("mainSkill"),
+        "lines_not_calculated": r.get("unsupportedLines") or [],
+        "sockets_best_first": opts,
+        "note": f"Jewel sockets in the passive tree. Unallocated sockets up to {r.get('maxPoints')} points away are included; "
+                "their numbers include the passives on the path.",
+    }
+
+
 def condense_comparison(r: dict) -> dict:
+    if r.get("kind") == "jewel":
+        return condense_jewel(r)
     if "error" in r:
         return r
     before = r["before"]

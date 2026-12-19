@@ -165,6 +165,7 @@ function renderItems() {
   if (!S.cmp) { r.innerHTML = ""; return; }
   if (S.cmp.error) { r.innerHTML = `<div class="panel err" style="margin-top:14px">${esc(S.cmp.error)}</div>`; return; }
   const c = S.cmp;
+  if (c.kind === "jewel") { renderJewel(r, c); return; }
   r.innerHTML = `<div class="page-head" style="margin-top:22px"><h1>${esc(c.item?.name)}</h1><span class="sub">${esc(t("compared on {skill}", { skill: c.main_skill }))}</span></div>` +
     (c.lines_not_calculated?.length ? `<div class="warnbox">${esc(t("PoB does not understand these lines, they are missing from the numbers: {lines}", { lines: c.lines_not_calculated.join("; ") }))}</div>` : "") +
     `<div class="grid">` + c.options.map((o, i) => o.error ? `<section class="panel err">${esc(t(o.slot))}: ${esc(o.error)}</section>` :
@@ -184,6 +185,24 @@ function renderItems() {
         Object.entries(o.damage).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="v">${fmt(v.before)} → ${fmt(v.after)}</td><td class="v ${sign(v.percent)}">${pct(v.percent)}</td></tr>`).join("") +
       `</table></details></section>`).join("") + `</div>`;
 }
+// A jewel is tried in the jewel sockets of the passive tree (allocated ones and those within reach)
+function renderJewel(r, c) {
+  const opts = c.options || [];
+  r.innerHTML = `<div class="page-head" style="margin-top:22px"><h1>${esc(c.item?.name)}</h1>` +
+      `<span class="sub">${esc(t("jewel sockets, compared on {skill}", { skill: c.mainSkill }))}</span></div>` +
+    (c.unsupportedLines?.length ? `<div class="warnbox">${esc(t("PoB does not understand these lines, they are missing from the numbers: {lines}", { lines: c.unsupportedLines.join("; ") }))}</div>` : "") +
+    (!opts.length ? `<div class="panel empty">${esc(t("No jewel socket is allocated or within {n} points.", { n: c.maxPoints }))}</div>` :
+    `<section class="panel"><table class="t"><tr><th>${t("Socket")}</th><th>${t("Cost")}</th><th class="v">DPS</th><th class="v">EHP</th><th></th></tr>` +
+      opts.map((o) => o.error ? `<tr><td>${esc(t("near {notable}", { notable: o.near }))}</td><td colspan="4" class="err">${esc(o.error)}</td></tr>` :
+        `<tr><td>${esc(t("near {notable}", { notable: o.near }))}<div class="sub">#${o.nodeId}${o.replaces ? " · " + esc(t("replaces {item}", { item: o.replaces.name })) : ""}</div></td>` +
+        `<td>${o.allocated ? t(o.replaces ? "allocated" : "allocated, empty") : t(o.points === 1 ? "{n} point" : "{n} points ", { n: o.points }).trim()}</td>` +
+        `<td class="v ${sign(o.dpsPercent)}">${pct(o.dpsPercent)}${!o.allocated && o.jewelDpsPercent !== o.dpsPercent ? `<div class="sub">${t("jewel alone")} ${pct(o.jewelDpsPercent)}</div>` : ""}</td>` +
+        `<td class="v ${sign(o.ehpPercent)}">${pct(o.ehpPercent)}</td>` +
+        `<td><button class="btn small" data-node="${o.nodeId}">${t("Show in tree")}</button></td></tr>`).join("") +
+    `</table><div class="note">${esc(t("Unallocated sockets include the passives on the path to them."))}</div></section>`);
+  r.querySelectorAll("[data-node]").forEach((b) => (b.onclick = () => { S.sel = +b.dataset.node; S.focusNode = S.sel; show("tree"); }));
+}
+
 async function compareItem() {
   const text = $("itemText").value.trim();
   if (!text) { $("itemText").focus(); return; }
@@ -420,6 +439,10 @@ function drawTree() {
   if (S.view !== "tree" || !S.tree || S.tree.error) return;
   const box = sizeCanvas(); if (!box.width) return;
   if (!tview) tview = homeView();
+  if (S.focusNode != null) {            // "Show in tree" from another view
+    const fn = byId.get(S.focusNode); S.focusNode = null;
+    if (fn) { tview = fitView([fn], 1400); renderInspector(); }
+  }
   tview.h = tview.w * box.height / box.width;
   const dpr = cv.width / box.width, s = cv.width / tview.w;
   cx.setTransform(1, 0, 0, 1, 0, 0);
@@ -616,7 +639,7 @@ function renderInspector() {
         : `<div>${t("{n} point(s) with path: DPS {dps}, EHP {ehp}", { n: r.points,
             dps: `<b class="${sign(r.dpsPercent)}">${pct(r.dpsPercent)}</b>`, ehp: `<b class="${sign(r.ehpPercent)}">${pct(r.ehpPercent)}</b>` })}</div>`;
     }
-    else if (n.t !== "c" && !n.asc) html += `<button class="btn" id="evalBtn">${n.a ? t("What would removing it cost?") : t("What would it give?")}</button>`;
+    else if (n.t !== "c" && n.t !== "j" && !n.asc) html += `<button class="btn" id="evalBtn">${n.a ? t("What would removing it cost?") : t("What would it give?")}</button>`;
     html += `</div>`;
   }
   if (S.ps?.note && S.focus !== "none") html += `<div class="note">${esc(t(S.ps.note))}</div>`;

@@ -36,9 +36,21 @@ def compare_item(pob_path: str, build_xml: str, item_text: str, slot: str = "aut
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(item_text)
-        return run(pob_path, "compare_item.lua", os.path.abspath(build_xml), path, slot)
+        r = run(pob_path, "compare_item.lua", os.path.abspath(build_xml), path, slot)
     finally:
         os.remove(path)
+    if r.get("isJewel"):
+        # A jewel goes into a passive tree socket: compare it there instead
+        socket = slot if slot.lower().startswith(("jewel", "#")) or slot.isdigit() else "auto"
+        j = compare_jewel(pob_path, build_xml, item_text, socket)
+        # A socket named by the notable next to it ("near Conservative Casting"): keep only those
+        name = slot.lower().removeprefix("near ").strip()
+        if socket == "auto" and name not in ("", "auto") and "options" in j:
+            near = [o for o in j["options"] if (o.get("near") or "").lower() == name]
+            if near:
+                j["options"] = near
+        return {"kind": "jewel", **j}
+    return {"kind": "item", **r}
 
 
 def suggest_passives(pob_path: str, build_xml: str, max_points: int = 4, top: int = 6) -> dict:
@@ -55,3 +67,13 @@ def gem_options(pob_path: str, build_xml: str, skill: str = "", top: int = 6) ->
 
 def tree(pob_path: str, build_xml: str) -> dict:
     return run(pob_path, "tree.lua", os.path.abspath(build_xml))
+
+
+def compare_jewel(pob_path: str, build_xml: str, jewel_text: str, socket: str = "auto", max_points: int = 4) -> dict:
+    fd, path = tempfile.mkstemp(suffix=".txt", prefix="poe2-jewel-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(jewel_text)
+        return run(pob_path, "jewels.lua", os.path.abspath(build_xml), path, socket, str(max_points))
+    finally:
+        os.remove(path)
