@@ -33,6 +33,7 @@ M.STAT_KEYS = {
 	"Armour", "Evasion", "EvadeChance", "BlockChance",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
 	"FireResistOverCap", "ColdResistOverCap", "LightningResistOverCap",
+	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist",
 	"Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
 	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
 	"LightningMaximumHitTaken", "ChaosMaximumHitTaken",

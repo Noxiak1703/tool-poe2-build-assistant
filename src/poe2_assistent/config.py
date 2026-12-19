@@ -3,7 +3,8 @@ import os
 import tomllib
 from dataclasses import dataclass
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Hauptordner des Repos (src/poe2_assistent/config.py -> zwei Ebenen höher)
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class ConfigError(RuntimeError):

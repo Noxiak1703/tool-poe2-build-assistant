@@ -86,6 +86,10 @@ def verdichte_vergleich(r: dict) -> dict:
         stats = _stat_changes(before["stats"], o["stats"])
         for k in RES:  # Resistenzen stehen getrennt und immer mit vorher/nachher da
             stats.pop(k, None)
+            stats.pop("Missing" + k, None)
+        nach = o["stats"]
+        unter_max = [f"{k.removesuffix('Resist')} {nach.get(k)} % (fehlen {nach.get('Missing' + k)})"
+                     for k in RES if (nach.get("Missing" + k) or 0) > 0]
         schaden = _dps_changes(before["dps"], o["dps"])
         s = o["stats"]
         fehlend = {a: s.get("Req" + a, 0) - s.get(a, 0) for a in ("Str", "Dex", "Int")
@@ -100,6 +104,7 @@ def verdichte_vergleich(r: dict) -> dict:
             "andere_werte_geaendert": stats,
             "resistenzen": {k.removesuffix("Resist"): {"vorher": before["stats"].get(k), "nachher": o["stats"].get(k)}
                             for k in RES},
+            "resistenzen_unter_maximum_nachher": unter_max,
         })
     # Beste Option zuerst (nach Schaden des Hauptskills)
     out["optionen"].sort(key=lambda o: -(o.get("hauptskill_schaden_prozent") or 0))
