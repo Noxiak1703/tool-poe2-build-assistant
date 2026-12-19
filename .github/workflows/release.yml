@@ -1,0 +1,30 @@
+# Builds the download for a release: push a tag like v0.7.0 and the zip is attached to a GitHub release.
+# The zip holds the repository as it is at the tag (no characters, no config, no installed parts);
+# setup.cmd in it installs Python, Path of Building, Ollama and the model on the user's PC.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the tests
+        run: python3 -m unittest discover -s tests
+      - name: Build the zip
+        run: |
+          name="poe2-build-assistant-${GITHUB_REF_NAME}"
+          git archive --format=zip --prefix="${name}/" -o "${name}.zip" "${GITHUB_REF_NAME}"
+          echo "ZIP=${name}.zip" >> "$GITHUB_ENV"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "${ZIP}" --title "${GITHUB_REF_NAME}" \
+            --notes "Download the zip, unpack it, run setup.cmd once and then start.cmd. See README for details."

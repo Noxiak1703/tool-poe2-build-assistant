@@ -21,6 +21,15 @@ function M.loadBuild(path)
 	M.applyConfigOverlay()
 end
 
+-- A new, empty build (for a character imported for the first time)
+function M.newBuild()
+	print = function() end
+	ConPrintf = function() end
+	dofile("HeadlessWrapper.lua")
+	newBuild()
+	print = M.realPrint
+end
+
 -- The character's own Configuration settings (quest progress, act penalty) from quests.json,
 -- laid over the build's settings without changing the build file. The file name comes in POBTOOL_CONFIG.
 -- Also replaces PoB's outdated quests after Act 4 with the 1.0 list (quests_1_0.lua): PoB's entries

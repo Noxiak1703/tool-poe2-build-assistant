@@ -9,7 +9,6 @@ The server has no login. It listens on 127.0.0.1 unless --host says otherwise; o
 to your local network (--host 0.0.0.0) if you trust that network.
 """
 import json
-import tempfile
 import shutil
 import mimetypes
 import os
@@ -26,7 +25,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import builds, history, pob
 from .__main__ import build_xml, character_settings, read_notes
-from . import poe_api
+from . import importer, poe_api
 from .agent import Assistant, from_trade_site
 from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives, appraisal_summary,
                     weak_spots)
@@ -134,7 +133,12 @@ def make_handler(app: App):
                     return self._json({"characters": app.names(), "model": app.cfg.model, "language": app.cfg.language})
                 if path == "/api/characters" and method == "POST":
                     body = self._body()
-                    name = builds.add_character(app.cfg, str(body.get("name") or ""), str(body.get("build") or ""))
+                    if body.get("poeCharacter"):
+                        # A character from the game: imported from the PoE API into its own build file
+                        name = builds.add_character_from_game(app.cfg, str(body.get("name") or ""),
+                                                              str(body.get("poeCharacter") or ""))
+                    else:
+                        name = builds.add_character(app.cfg, str(body.get("name") or ""), str(body.get("build") or ""))
                     return self._json({"created": name, "characters": app.names()})
                 if path == "/api/builds":
                     linked = {}
@@ -323,36 +327,8 @@ def import_from_api(c: "Character", settings: dict) -> dict:
         if time.time() - last < 20:
             raise ValueError("Imported just now. Try again in a few seconds.")
         _import_times[c.name] = time.time()
-    try:
-        body = poe_api.fetch_character(c.cfg.pob_path, name, str(settings.get("realm") or "poe2"))
-    except poe_api.ImportFailed as e:
-        raise ValueError(str(e)) from None
-    tmp = tempfile.mkdtemp(prefix="poe2-import-")
-    jpath, opath = os.path.join(tmp, "character.json"), os.path.join(tmp, "import.xml")
-    try:
-        with open(jpath, "w", encoding="utf-8") as f:
-            f.write(body)
-        with c.lock:
-            r = pob.import_character(c.cfg.pob_path, c.xml, jpath, opath)
-        if r.get("error") or not os.path.isfile(opath):
-            raise ValueError("PoB's import failed: " + str(r.get("error") or "no result"))
-        with open(opath, encoding="utf-8") as f:
-            fresh = f.read()
-        with open(c.xml, encoding="utf-8") as f:
-            current = f.read()
-        try:
-            merged = poe_api.keep_config(fresh, current)
-        except poe_api.ImportFailed as e:
-            raise ValueError(str(e)) from None
-        shutil.copyfile(c.xml, c.xml + ".bak")
-        with open(c.xml + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-            f.write(merged)
-        os.replace(c.xml + ".tmp", c.xml)
-    finally:
-        for p in (jpath, opath):
-            if os.path.exists(p):
-                os.unlink(p)
-        os.rmdir(tmp)
+    with c.lock:
+        r = importer.run_import(c.cfg.pob_path, name, str(settings.get("realm") or "poe2"), c.xml)
     gui = settings.get("pob_gui_build")
     copied = None
     if gui:
@@ -361,7 +337,7 @@ def import_from_api(c: "Character", settings: dict) -> dict:
         else:
             shutil.copyfile(c.xml, gui)
             copied = True
-    return {"character": r.get("name"), "level": r.get("level"), "copiedToPob": copied}
+    return {"character": r.get("character"), "level": r.get("level"), "copiedToPob": copied}
 
 
 def refresh(c: "Character") -> dict:

@@ -80,27 +80,31 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 
 ## Setup
 
-1. Install [Ollama](https://ollama.com) and pull a model: `ollama pull qwen3:30b`
-2. Clone [PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
-3. Clone this repository and install it from its folder: `pip install -e .`
-4. Copy `config.example.toml` to `config.toml` and enter the path to PoB.
-5. Add characters in the browser UI with **+** next to the character list: it lists the builds saved in Path of Building and links the one you pick.
-   Or by hand: create one folder per character under `characters/`, e.g. `characters/my-ranger/`.
-6. Save the build in PoB and copy the XML file into that folder (exactly one XML per folder).
-   PoB saves builds to `Documents\Path of Building (PoE2)\Builds`.
-   Or point to a build file that stays up to date, with a `character.toml` in the folder:
-   `build = "C:/path/to/My Build.xml"`. The tool then always reads the current file.
-7. Optional: put notes as `.md` files in the same folder (goals, plans). The assistant reads them too.
-   The assistant keeps its upgrade plan in the same folder as `plan.json` and `plan.md`.
+Windows 10 or 11. Everything is set up automatically; nothing else needs to be installed first.
 
-### Importing a character
+1. **Get the tool:** download the zip of the latest release and unpack it, or clone the repository.
+2. **Run `setup.cmd`.** It installs, inside the tool's folder unless noted:
+   - an embedded Python 3.12 (`python\`, no system-wide install),
+   - the latest Path of Building for PoE2 (`pob\`; running setup again updates it and keeps your login and builds),
+   - Ollama for your Windows user and a language model that fits your graphics card
+     (`qwen3:30b` from 22 GB graphics memory, `qwen3:14b` from 11 GB, otherwise `qwen3:8b`),
+   - `config.toml` with these settings and the answer language of your Windows (German or English).
+3. **Log in once in Path of Building:** start `pob\runtime\Path{space}of{space}Building-PoE2.exe`, open the
+   Import tab and log in to your Path of Exile account. The assistant uses this login to import characters.
+4. **Run `start.cmd`.** The assistant opens at http://127.0.0.1:8766. Press **+** next to the character list
+   and import your character by its name in game.
 
-With `poe_character = "<name in game>"` in the character's `character.toml`, **Reload** imports the character
-from the official PoE API, with the login that Path of Building saved (the same request as PoB's own import).
-PoB's import runs headless; the build's Configuration (quest progress, act, enemy settings) is kept, and the
-previous build file is saved as `.bak`. An expired login is only renewed while the PoB window is closed, because
-PoB would otherwise log out. Between two imports of a character there are at least 20 seconds. With
-`pob_gui_build = "<path>"` the result is also copied into that PoB build while PoB is closed.
+Options: `setup.cmd -Model qwen3:14b` (another model), `-SkipOllama` (use an Ollama you set up yourself),
+`-Autostart` (start the assistant when you log in to Windows), `-Language English`.
+
+Manual setup: copy `config.example.toml` to `config.toml`, point `[pob] path` to a Path of Building (PoE2)
+folder that contains `runtime\` and `src\`, and start with `PYTHONPATH=src python -m poe2_assistant --serve`
+(Python 3.11 or newer, no extra packages).
+
+### Releases
+
+Pushing a tag such as `v0.7.0` runs `.github/workflows/release.yml`: the tests run, and a zip of the repository
+at that tag is attached to a new GitHub release.
 
 ## Usage
 

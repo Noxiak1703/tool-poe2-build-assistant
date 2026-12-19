@@ -16,7 +16,8 @@ import urllib.request
 
 API = "https://api.pathofexile.com"
 TOKEN_URL = "https://www.pathofexile.com/oauth/token"
-POB_EXE = "Path of Building-PoE2.exe"
+# PoB's program file: installed releases use spaces, the source layout (runtime/) keeps the placeholder
+POB_EXES = ("Path of Building-PoE2.exe", "Path{space}of{space}Building-PoE2.exe")
 
 
 class ImportFailed(RuntimeError):
@@ -54,11 +55,11 @@ def _accounts(pob_src: str) -> tuple[str, dict]:
 
 def pob_window_open() -> bool:
     try:
-        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {POB_EXE}", "/NH"], capture_output=True, text=True,
-                             errors="replace", timeout=20).stdout
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                             errors="replace", timeout=20).stdout.lower()
     except (OSError, subprocess.SubprocessError):
         return True  # unknown: behave as if open, so the refresh token is never rotated under PoB
-    return POB_EXE.lower()[:20] in out.lower()
+    return any(f'"{exe.lower()}"' in out for exe in POB_EXES)
 
 
 def _refresh(pob_src: str, xml: str, attrs: dict) -> str:

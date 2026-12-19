@@ -23,18 +23,24 @@ class Config:
     tls_key: str | None = None
 
 
+# Where setup.ps1 puts Path of Building if config.toml names no other folder
+DEFAULT_POB = os.path.join(REPO, "pob")
+
+
 def load(path: str | None = None) -> Config:
+    """Reads config.toml. Without it (or without [pob] path) the defaults of a fresh install apply:
+    Path of Building in <repo>/pob, Ollama on this PC, characters in <repo>/characters."""
     path = path or os.path.join(REPO, "config.toml")
-    if not os.path.exists(path):
-        raise ConfigError(f"{path} is missing. Copy config.example.toml to config.toml and fill in your paths.")
-    with open(path, "rb") as f:
-        d = tomllib.load(f)
-    try:
-        pob = d["pob"]["path"]
-    except KeyError:
-        raise ConfigError("config.toml is missing [pob] path.") from None
+    d = {}
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            d = tomllib.load(f)
+    pob = d.get("pob", {}).get("path") or DEFAULT_POB
+    if not os.path.isabs(pob):
+        pob = os.path.join(REPO, pob)
     if not os.path.isdir(os.path.join(pob, "src")):
-        raise ConfigError(f"[pob] path does not point to a Path of Building folder (src/ missing): {pob}")
+        raise ConfigError(f"Path of Building was not found in {pob}. Run setup (setup.cmd) once, or set "
+                          "[pob] path in config.toml to a Path of Building folder (with runtime/ and src/).")
     characters = d.get("characters", {}).get("dir", "characters")
     if not os.path.isabs(characters):
         characters = os.path.join(REPO, characters)

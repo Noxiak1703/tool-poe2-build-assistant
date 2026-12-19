@@ -1240,20 +1240,23 @@ function fillChars(selected) {
 }
 
 /* ---------- Add a character from a build saved in Path of Building ---------- */
-const AD = { builds: null, sel: null, name: "", edited: false, filter: "", error: "", busy: false };
+const AD = { builds: null, sel: null, name: "", edited: false, filter: "", error: "", busy: false, mode: "game", poe: "" };
 const slug = (n) => n.replace(/[^\w\- ]/g, "").replace(/\s+/g, " ").trim().slice(0, 64) || "character";
 async function openAddChar() {
-  Object.assign(AD, { builds: null, sel: null, name: "", edited: false, filter: "", error: "", busy: false });
+  Object.assign(AD, { builds: null, sel: null, name: "", edited: false, filter: "", error: "", busy: false, mode: "game", poe: "" });
   $("addDlg").showModal(); renderAddChar();
   try { AD.builds = await call("/api/builds"); } catch (e) { AD.error = e.message; AD.builds = { builds: [], dirs: [] }; }
   renderAddChar();
 }
+// Two ways: import a character from the game by its name (PoE API, login from Path of Building), or link a saved PoB build
 function renderAddChar() {
-  const d = $("addDlg"), b = AD.builds;
+  const d = $("addDlg");
+  if (AD.mode === "game") return renderAddFromGame(d);
+  const b = AD.builds;
   const q = AD.filter.toLowerCase();
   const list = b ? b.builds.filter((x) => !q || `${x.name} ${x.class} ${x.ascendancy || ""} ${x.folder}`.toLowerCase().includes(q)) : [];
   const date = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  d.innerHTML = `<div class="sh-head"><h2 id="addTitle">${t("Add character")}</h2>` +
+  d.innerHTML = `<div class="sh-head"><h2 id="addTitle">${t("Add character")}</h2>${addTabs()}` +
       `<div class="sub" style="white-space:normal">${t("Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.")}</div></div>` +
     `<div class="sh-body">` +
       (!b ? `<div class="busy-line"><span class="dot busy"></span>${t("Looking for saved builds…")}</div>` :
@@ -1278,11 +1281,37 @@ function renderAddChar() {
   if (n) n.oninput = () => { AD.name = n.value; AD.edited = true; $("adGo").disabled = !(AD.sel && AD.name.trim()); };
   $("adCancel").onclick = () => d.close();
   $("adGo").onclick = addChar;
+  bindAddTabs();
+}
+function addTabs() {
+  return `<div class="seg" role="tablist" style="margin:8px 0 6px">` +
+    [["game", "From the game"], ["pob", "From a PoB build"]].map(([m, l]) =>
+      `<button role="tab" data-mode="${m}" aria-selected="${AD.mode === m}" class="${AD.mode === m ? "on" : ""}">${t(l)}</button>`).join("") + `</div>`;
+}
+function bindAddTabs() {
+  $("addDlg").querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { AD.mode = b.dataset.mode; AD.error = ""; renderAddChar(); }));
+}
+function renderAddFromGame(d) {
+  d.innerHTML = `<div class="sh-head"><h2 id="addTitle">${t("Add character")}</h2>${addTabs()}` +
+      `<div class="sub" style="white-space:normal">${t("Imports the character from the official PoE API with the login of Path of Building. Log in once in Path of Building first (Import tab).")}</div></div>` +
+    `<div class="sh-body"><div class="form">` +
+      `<label>${t("Character name in game")}<input type="text" id="adPoe" value="${esc(AD.poe)}" maxlength="64" autocomplete="off"></label>` +
+      `<label>${t("Name in the assistant")}<input type="text" id="adName" value="${esc(AD.name)}" maxlength="64"></label>` +
+    `</div>${AD.busy ? `<div class="busy-line"><span class="dot busy"></span>${t("Importing the character…")}</div>` : ""}</div>` +
+    `<div class="sh-foot"><span class="err">${esc(AD.error)}</span><button class="btn" id="adCancel">${t("Cancel")}</button>` +
+      `<button class="btn primary" id="adGo" ${AD.poe.trim() && AD.name.trim() && !AD.busy ? "" : "disabled"}>${t("Import")}</button></div>`;
+  const ok = () => { $("adGo").disabled = !(AD.poe.trim() && AD.name.trim()) || AD.busy; };
+  $("adPoe").oninput = (e) => { AD.poe = e.target.value; if (!AD.edited) { AD.name = slug(AD.poe.replace(/_+$/, "")); $("adName").value = AD.name; } ok(); };
+  $("adName").oninput = (e) => { AD.name = e.target.value; AD.edited = true; ok(); };
+  $("adCancel").onclick = () => d.close();
+  $("adGo").onclick = addChar;
+  bindAddTabs();
+  if (!AD.busy) $("adPoe").focus();
 }
 async function addChar() {
   AD.busy = true; AD.error = ""; renderAddChar();
   try {
-    const r = await call("/api/characters", { name: AD.name.trim(), build: AD.sel });
+    const r = await call("/api/characters", AD.mode === "game" ? { name: AD.name.trim(), poeCharacter: AD.poe.trim() } : { name: AD.name.trim(), build: AD.sel });
     S.chars = r.characters; fillChars(r.created);
     $("addDlg").close();
     pickChar(r.created);

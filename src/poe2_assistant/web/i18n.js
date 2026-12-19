@@ -200,6 +200,9 @@ const TRANSLATIONS = {
     "Calculated together: each support on top of the ones before it. PoB does not know how many sockets your gem has.": "Zusammen gerechnet: jeder Support auf die vorherigen drauf. PoB weiß nicht, wie viele Sockel dein Gem hat.",
     "{gem} quality {a} → {b} %": "{gem} Qualität {a} → {b} %", "{slot} quality {a} → {b} %": "{slot} Qualität {a} → {b} %",
     "{slot} physical DPS {a} → {b}": "{slot} physischer DPS {a} → {b}",
+    "From the game": "Aus dem Spiel", "From a PoB build": "Aus einem PoB-Build", "Character name in game": "Charaktername im Spiel",
+    "Imports the character from the official PoE API with the login of Path of Building. Log in once in Path of Building first (Import tab).": "Importiert den Charakter über die offizielle PoE-API mit der Anmeldung von Path of Building. Melde dich vorher einmal in Path of Building an (Reiter Import).",
+    "Importing the character…": "Importiere den Charakter …", "Import": "Importieren",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

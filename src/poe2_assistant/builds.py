@@ -6,6 +6,7 @@ PoB's options is stored as buildPath in its Settings.xml. [pob] builds_dir in co
 """
 import datetime
 import os
+import shutil
 import re
 
 NAME = re.compile(r"^[\w\- ]{1,64}$")
@@ -71,6 +72,31 @@ def list_builds(cfg) -> list[dict]:
                             **info})
     res.sort(key=lambda b: b["modified"], reverse=True)
     return res
+
+
+def add_character_from_game(cfg, name: str, poe_character: str) -> str:
+    """Creates characters/<name>/ with its own build file, imported from the PoE API (no PoB build needed)."""
+    from . import importer
+    name = (name or "").strip()
+    poe_character = (poe_character or "").strip()
+    if not NAME.match(name):
+        raise ValueError("The name may contain letters, digits, spaces, - and _ (up to 64 characters).")
+    if not poe_character or len(poe_character) > 64:
+        raise ValueError("Enter the character's name exactly as in game.")
+    folder = os.path.join(cfg.characters_dir, name)
+    if os.path.exists(folder):
+        raise ValueError(f"A character named '{name}' already exists.")
+    os.makedirs(folder)
+    try:
+        importer.run_import(cfg.pob_path, poe_character, "poe2", os.path.join(folder, "build.xml"))
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    with open(os.path.join(folder, "character.toml"), "w", encoding="utf-8") as f:
+        f.write("# Build file of this character; Reload imports it again from the PoE API\n")
+        f.write('build = "build.xml"\n')
+        f.write('poe_character = "' + poe_character.replace("\\", "").replace('"', "") + '"\n')
+    return name
 
 
 def add_character(cfg, name: str, build_path: str) -> str:

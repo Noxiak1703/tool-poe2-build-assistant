@@ -13,3 +13,7 @@ __pycache__/
 *.pyc
 *.egg-info/
 .venv/
+
+# Installed by setup.ps1
+python/
+pob/
