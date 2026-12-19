@@ -23,17 +23,56 @@ end
 
 -- The character's own Configuration settings (quest progress, act penalty) from quests.json,
 -- laid over the build's settings without changing the build file. The file name comes in POBTOOL_CONFIG.
+-- Also replaces PoB's outdated quests after Act 4 with the 1.0 list (quests_1_0.lua): PoB's entries
+-- there are switched off, and the 1.0 rewards that are done are added as a Custom Modifier group.
+-- Runs whenever POBTOOL_CONFIG is set, even if the file does not exist yet (then defaults apply).
+M.QUESTS_1_0 = dofile(POBTOOL_DIR .. "/quests_1_0.lua")
+M.QUEST_PREFIX = "q10:"
+M.QUEST_BLOCK = "Quest rewards PoE2 1.0 (assistant)"
+
+function M.questDone(overlay, q)
+	local v = overlay[M.QUEST_PREFIX .. q.id]
+	if v == nil then return q.default end
+	return v == true
+end
+
 function M.applyConfigOverlay()
 	local p = os.getenv("POBTOOL_CONFIG")
 	if not p or p == "" then return end
+	local overlay = {}
 	local f = io.open(p, "rb")
-	if not f then return end
-	local overlay = require("dkjson").decode(f:read("*a"))
-	f:close()
-	if type(overlay) ~= "table" then return end
-	local input = build.configTab.input
-	for k, v in pairs(overlay) do input[k] = v end
-	build.configTab:BuildModList()
+	if f then
+		local d = require("dkjson").decode(f:read("*a"))
+		f:close()
+		if type(d) == "table" then overlay = d end
+	end
+	local cfg = build.configTab
+	local input = cfg.input
+	for k, v in pairs(overlay) do
+		if k:sub(1, #M.QUEST_PREFIX) ~= M.QUEST_PREFIX then input[k] = v end
+	end
+	-- PoB's quests after Act 4 do not match 1.0: switch them off
+	for _, q in ipairs(data.questRewards) do
+		if q.Act > 4 and q.useConfig ~= false then
+			input["quest" .. q.Description .. q.Area .. q.Info] = q.Options and "None" or false
+		end
+	end
+	-- 1.0 rewards that are done, as one Custom Modifier group (replaced on every run)
+	local lines = {}
+	for _, q in ipairs(M.QUESTS_1_0) do
+		if M.questDone(overlay, q) then lines[#lines + 1] = q.stat end
+	end
+	local set = cfg.configSets and cfg.configSets[cfg.activeConfigSetId]
+	if set then
+		set.customModsList = set.customModsList or {}
+		for i = #set.customModsList, 1, -1 do
+			if set.customModsList[i].title == M.QUEST_BLOCK then table.remove(set.customModsList, i) end
+		end
+		if #lines > 0 then
+			table.insert(set.customModsList, { title = M.QUEST_BLOCK, enabled = true, text = table.concat(lines, "\n") })
+		end
+	end
+	cfg:BuildModList()
 	build.buildFlag = true
 	runCallback("OnFrame")
 end

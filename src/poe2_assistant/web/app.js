@@ -414,10 +414,10 @@ function renderQuests() {
       `<div class="quest pick"><div class="n">${t("Elemental resistance penalty")}</div>` +
       `<select data-var="resistancePenalty">${q.penalty.options.map((o) => `<option value="${o.value}" ${o.value === q.penalty.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>` +
       `<div class="note">${t("Compare your resistances in game with the overview. In 1.0, Act 5 applied −50 % in game, while PoB lists −40 %.")}</div></section>` +
-    acts.map((a) => `<section class="panel"><h2>${t("Act {n}", { n: a })}</h2>` +
-      (a > 4 ? `<div class="warnbox">${t("PoB's quest list after Act 4 does not match 1.0 yet: these are older quests. Use one only if its reward is the same as the one you got in game.")}</div>` : "") +
+    acts.map((a) => `<section class="panel"><h2>${a === 99 ? t("Endgame") : t("Act {n}", { n: a })}</h2>` +
+      (a > 4 ? `<div class="note" style="margin:0 0 6px">${t("PoE2 1.0 quest list (PoB's own list is outdated after Act 4).")}</div>` : "") +
       q.quests.filter((x) => x.act === a).map((x) => x.type === "check"
-        ? `<label class="quest"><span class="n">${esc(x.area)} · ${esc(x.info)}</span><span class="d">${esc((x.stat || "").replace(/\s*\n\s*/g, ", "))}</span>` +
+        ? `<label class="quest"><span class="n">${esc(x.area)}${x.info ? " · " + esc(x.info) : ""}</span><span class="d">${esc((x.stat || "").replace(/\s*\n\s*/g, ", "))}</span>` +
           `<span class="switch"><input type="checkbox" data-var="${esc(x.var)}" ${x.value ? "checked" : ""}><span></span></span></label>`
         : `<div class="quest pick"><div class="n">${esc(x.area)} · ${esc(x.info)}</div>` +
           `<select data-var="${esc(x.var)}">${x.options.map((o) => `<option value="${esc(o)}" ${o === x.value ? "selected" : ""}>${esc(optText(o))}</option>`).join("")}</select></div>`

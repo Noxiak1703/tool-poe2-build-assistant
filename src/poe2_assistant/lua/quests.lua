@@ -1,5 +1,6 @@
--- Quest progress as PoB models it: the resistance penalty of the current act and the quest rewards
--- from PoB's Configuration tab (fixed rewards as checkboxes, rewards with a choice as lists).
+-- Quest progress: the resistance penalty of the current act, PoB's quest rewards up to Act 4
+-- (fixed rewards as checkboxes, rewards with a choice as lists) and the PoE2 1.0 rewards after
+-- Act 4 from quests_1_0.lua, which replace PoB's outdated entries there.
 -- Values are the build's own settings with the character's overlay (quests.json) applied.
 -- Arguments: 1 = path to the build XML
 local C = dofile(POBTOOL_DIR .. "/common.lua")
@@ -22,7 +23,7 @@ end
 
 local quests = {}
 for _, q in ipairs(data.questRewards) do
-	if q.useConfig ~= false then
+	if q.useConfig ~= false and q.Act <= 4 then
 		local key = "quest" .. q.Description .. q.Area .. q.Info
 		local v = byVar[key]
 		if v then
@@ -41,6 +42,19 @@ for _, q in ipairs(data.questRewards) do
 			quests[#quests + 1] = e
 		end
 	end
+end
+
+-- PoE2 1.0 rewards after Act 4 (the overlay holds them as "q10:<id>")
+local overlay = {}
+local p = os.getenv("POBTOOL_CONFIG")
+local f = p and io.open(p, "rb")
+if f then
+	overlay = require("dkjson").decode(f:read("*a")) or {}
+	f:close()
+end
+for _, q in ipairs(C.QUESTS_1_0) do
+	quests[#quests + 1] = { var = C.QUEST_PREFIX .. q.id, act = q.act, area = q.area, info = "", type = "check",
+		stat = q.stat, value = C.questDone(overlay, q), source = "1.0" }
 end
 
 C.emit({ penalty = penalty, quests = quests })

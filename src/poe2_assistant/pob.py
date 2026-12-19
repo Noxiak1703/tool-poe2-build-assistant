@@ -23,7 +23,7 @@ def run(pob_path: str, script: str, *args: str, timeout: int = 180, config: str 
     cmd = [sys.executable, "-I", "-X", "utf8", RUNNER, pob_path, os.path.join(LUA_DIR, script), *args]
     env = dict(os.environ)
     env.pop("POBTOOL_CONFIG", None)
-    if config and os.path.isfile(config):
+    if config:  # also when the file does not exist yet: the Lua side then applies its defaults
         env["POBTOOL_CONFIG"] = os.path.abspath(config)
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
     for line in p.stdout.splitlines():
