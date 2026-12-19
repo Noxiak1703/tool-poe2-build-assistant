@@ -4,6 +4,7 @@
 #   setup.cmd -Model qwen3:14b     a different language model
 #   setup.cmd -SkipOllama          do not install Ollama or download a model
 #   setup.cmd -Autostart           start the assistant automatically when you log in
+#   setup.cmd -PobDev              use Path of Building's development branch (newest fixes, not yet released)
 #
 # What it does, all inside this folder unless noted:
 #   1. Python: an embedded Python 3.12 in .\python (no system-wide install)
@@ -15,6 +16,7 @@ param(
     [string]$Language = "",
     [switch]$SkipOllama,
     [switch]$SkipPoB,
+    [switch]$PobDev,
     [switch]$Autostart
 )
 $ErrorActionPreference = "Stop"
@@ -26,6 +28,13 @@ $PobRepo = "PathOfBuildingCommunity/PathOfBuilding-PoE2"
 $UserAgent = "poe2-build-assistant-setup"
 
 function Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
+# Runs a program; Windows PowerShell 5 would treat its progress output on stderr as an error
+function Run-Native([string]$exe, [string[]]$arguments) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { & $exe @arguments 2>&1 | ForEach-Object { "$_" } | Out-Host } finally { $ErrorActionPreference = $old }
+    return $LASTEXITCODE
+}
 function Info($text) { Write-Host "   $text" }
 
 # ---------- 1. Python ----------
@@ -52,8 +61,16 @@ $Pob = Join-Path $Root "pob"
 if ($SkipPoB) {
     Info "Skipped (-SkipPoB)."
 } else {
-    $release = Invoke-RestMethod -UseBasicParsing -UserAgent $UserAgent -Uri "https://api.github.com/repos/$PobRepo/releases/latest"
-    $tag = $release.tag_name
+    if ($PobDev) {
+        # Development branch: newest fixes, not yet in a release; the version is the commit
+        $commit = Invoke-RestMethod -UseBasicParsing -UserAgent $UserAgent -Uri "https://api.github.com/repos/$PobRepo/commits/dev"
+        $tag = "dev-" + $commit.sha.Substring(0, 9)
+        $archive = "https://codeload.github.com/$PobRepo/zip/" + $commit.sha
+    } else {
+        $release = Invoke-RestMethod -UseBasicParsing -UserAgent $UserAgent -Uri "https://api.github.com/repos/$PobRepo/releases/latest"
+        $tag = $release.tag_name
+        $archive = "https://codeload.github.com/$PobRepo/zip/refs/tags/$tag"
+    }
     $versionFile = Join-Path $Pob ".version"
     $current = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { "" }
     if ($current -eq $tag) {
@@ -61,12 +78,12 @@ if ($SkipPoB) {
     } else {
         Info "Downloading Path of Building $tag (source release, a few hundred MB) ..."
         $zip = Join-Path $env:TEMP "pob-poe2-$tag.zip"
-        Invoke-WebRequest -UseBasicParsing -UserAgent $UserAgent -Uri "https://codeload.github.com/$PobRepo/zip/refs/tags/$tag" -OutFile $zip
+        Invoke-WebRequest -UseBasicParsing -UserAgent $UserAgent -Uri $archive -OutFile $zip
         $tmp = Join-Path $env:TEMP ("pob-poe2-" + [guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Path $tmp | Out-Null
         Info "Unpacking ..."
-        tar -xf $zip -C $tmp        # much faster than Expand-Archive for many files
-        if ($LASTEXITCODE -ne 0) { throw "Unpacking Path of Building failed." }
+        # tar is much faster than Expand-Archive for many files
+        if ((Run-Native "tar" @("-xf", $zip, "-C", $tmp)) -ne 0) { throw "Unpacking Path of Building failed." }
         $unpacked = Get-ChildItem $tmp -Directory | Select-Object -First 1
         # Keep the PoB login (Settings.xml) and saved builds of an earlier version
         if (Test-Path $Pob) {
@@ -105,7 +122,7 @@ if ($SkipOllama) {
         Info "Installing Ollama for your Windows user ..."
         $winget = Get-Command winget -ErrorAction SilentlyContinue
         if ($winget) {
-            winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements | Out-Host
+            Run-Native "winget" @("install", "--id", "Ollama.Ollama", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements") | Out-Null
         } else {
             $setup = Join-Path $env:TEMP "OllamaSetup.exe"
             Invoke-WebRequest -UseBasicParsing -UserAgent $UserAgent -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $setup
@@ -133,8 +150,7 @@ if ($SkipOllama) {
         Info ("Graphics memory: " + ($(if ($vram) { "$vram MB" } else { "unknown" })) + " -> model $Model")
     }
     Info "Downloading the model $Model (only the first time; can take a while) ..."
-    & $ollama pull $Model
-    if ($LASTEXITCODE -ne 0) { throw "The model $Model could not be downloaded." }
+    if ((Run-Native $ollama @("pull", $Model)) -ne 0) { throw "The model $Model could not be downloaded." }
 }
 
 # ---------- 4. config.toml ----------
@@ -159,7 +175,7 @@ dir = "characters"
 
 [assistant]
 language = "$Language"
-"@ | Set-Content -Path $config -Encoding utf8
+"@ | ForEach-Object { [IO.File]::WriteAllText($config, $_, (New-Object Text.UTF8Encoding($false))) }  # no BOM: TOML readers reject it
     Info "config.toml written (model $Model, language $Language)."
 }
 

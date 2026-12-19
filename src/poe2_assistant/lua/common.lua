@@ -39,6 +39,20 @@ M.QUESTS_1_0 = dofile(POBTOOL_DIR .. "/quests_1_0.lua")
 M.QUEST_PREFIX = "q10:"
 M.QUEST_BLOCK = "Quest rewards PoE2 1.0 (assistant)"
 
+-- Acts 1 to 4 for PoB versions without quest data (data.questRewards); see quests_act1_4.lua
+M.QUESTS_ACT1_4 = dofile(POBTOOL_DIR .. "/quests_act1_4.lua")
+
+-- Value of such a quest: the character's quests.json first, then the value an older PoB saved in the build
+function M.fallbackQuestValue(overlay, input, q)
+	local v = overlay[q.pobKey]
+	if v == nil then v = input[q.pobKey] end
+	if q.options then
+		return type(v) == "string" and v or "None"
+	end
+	if v == nil then return q.default end
+	return v == true
+end
+
 function M.questDone(overlay, q)
 	local v = overlay[M.QUEST_PREFIX .. q.id]
 	if v == nil then return q.default end
@@ -61,13 +75,23 @@ function M.applyConfigOverlay()
 		if k:sub(1, #M.QUEST_PREFIX) ~= M.QUEST_PREFIX then input[k] = v end
 	end
 	-- PoB's quests after Act 4 do not match 1.0: switch them off
-	for _, q in ipairs(data.questRewards) do
+	for _, q in ipairs(data.questRewards or {}) do  -- newer PoB versions have no quest data
 		if q.Act > 4 and q.useConfig ~= false then
 			input["quest" .. q.Description .. q.Area .. q.Info] = q.Options and "None" or false
 		end
 	end
 	-- 1.0 rewards that are done, as one Custom Modifier group (replaced on every run)
 	local lines = {}
+	if not data.questRewards then
+		for _, q in ipairs(M.QUESTS_ACT1_4) do
+			local v = M.fallbackQuestValue(overlay, input, q)
+			if q.options and v ~= "None" then
+				lines[#lines + 1] = (v:gsub("\t", ""))
+			elseif not q.options and v then
+				lines[#lines + 1] = q.stat
+			end
+		end
+	end
 	for _, q in ipairs(M.QUESTS_1_0) do
 		if M.questDone(overlay, q) then lines[#lines + 1] = q.stat end
 	end

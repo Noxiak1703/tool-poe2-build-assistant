@@ -16,7 +16,7 @@ For players who want to make build decisions with real numbers without operating
 - Paste a jewel → tried in every jewel socket of the passive tree that is allocated or a few points away (path included)
 - Summarise the build and point out weaknesses
 - Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
-- Quest progress: tick the quest rewards you have and set the current act; every calculation uses them. They are stored per character in `quests.json` and laid over the build's Configuration settings, so a re-import in PoB does not reset them. PoB's quest list after Act 4 does not match PoE2 1.0 yet, so those entries are replaced by the tool's own 1.0 list (`lua/quests_1_0.lua`: Act 5 and endgame boons), applied as a Custom Modifier group.
+- Quest progress: tick the quest rewards you have and set the current act; every calculation uses them. They are stored per character in `quests.json` and laid over the build's Configuration settings, so a re-import in PoB does not reset them. PoB's quest list after Act 4 does not match PoE2 1.0 yet, so those entries are replaced by the tool's own 1.0 list (`lua/quests_1_0.lua`: Act 5 and endgame boons), applied as a Custom Modifier group. Path of Building removed its quest options in December 2026 (dev branch); with such a version the tool applies acts 1 to 4 from its own list as well (`lua/quests_act1_4.lua`, taken from PoB's earlier data), and takes over the choices an older PoB saved in the build.
 - Item crafting: choose a base type and item level, add up to 3 prefixes and 3 suffixes (jewels: 2 and 2, tried in a passive tree socket of your choice, path included; flasks and charms: 1 and 1, calculated while in use, with their own values such as life recovered, duration and charges) (normal, essence and desecrated modifiers from PoB's data, with tiers) and compare the result with the worn item. Weapons and armour get sockets up to their base's limit, with any rune or soul core PoB allows there; each one's gain is shown in the list. Each modifier names the essences that guarantee it (and which tier they give). An omen panel lists the crafting omens that fit the item as it stands (for example the one that makes the next Exalted Orb add only a suffix when the prefixes are full), with all crafting omens to look up; omen effects come from poe2db.tw, because PoB has no omen data. The modifier list shows what each modifier would add, sortable by damage, EHP, life, resistances and more. The assistant can name the best modifiers for a slot.
 - More support sockets (e.g. after a Jeweller's Orb): the best combination of supports for that many sockets, calculated together; supports that add no damage are replaced first
 - Gem levels: what a skill gains at higher levels of its skill gem, with the character level each level needs
@@ -94,7 +94,8 @@ Windows 10 or 11. Everything is set up automatically; nothing else needs to be i
 4. **Run `start.cmd`.** The assistant opens at http://127.0.0.1:8766. Press **+** next to the character list
    and import your character by its name in game.
 
-Options: `setup.cmd -Model qwen3:14b` (another model), `-SkipOllama` (use an Ollama you set up yourself),
+Options: `setup.cmd -Model qwen3:14b` (another model), `-PobDev` (Path of Building's development branch with
+fixes that are not released yet; numbers can differ from the release), `-SkipOllama` (use an Ollama you set up yourself),
 `-Autostart` (start the assistant when you log in to Windows), `-Language English`.
 
 Manual setup: copy `config.example.toml` to `config.toml`, point `[pob] path` to a Path of Building (PoE2)

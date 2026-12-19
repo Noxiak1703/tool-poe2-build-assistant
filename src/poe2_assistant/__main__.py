@@ -45,9 +45,9 @@ def character_settings(path: str) -> dict:
     ct = os.path.join(path, "character.toml")
     if not os.path.exists(ct):
         return {}
-    with open(ct, "rb") as f:
+    with open(ct, encoding="utf-8-sig") as f:  # a byte order mark from Windows editors is ignored
         try:
-            return tomllib.load(f)
+            return tomllib.loads(f.read())
         except tomllib.TOMLDecodeError as e:
             raise ValueError(f"{ct} is not valid TOML: {e}") from None
 

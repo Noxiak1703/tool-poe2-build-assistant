@@ -475,6 +475,7 @@ function renderQuests() {
   const acts = [...new Set(q.quests.map((x) => x.act))];
   const optText = (o) => (o === "None" ? t("Not done / nothing chosen") : o.replace(/\s*\n\s*/g, ", "));
   el.innerHTML = `<div class="page-head"><h1>${t("Quests")}</h1><span class="sub">${t("Quest rewards and the act change the numbers everywhere in the tool.")}</span></div>` +
+    (q.pobQuests === false ? `<div class="warnbox">${t("This Path of Building version has no quest data of its own. The tool applies the rewards of acts 1 to 4 itself.")}</div>` : "") +
     `<div class="grid masonry">` +
     `<section class="panel"><h2>${t("Current act")}</h2>` +
       `<div class="quest pick"><div class="n">${t("Elemental resistance penalty")}</div>` +

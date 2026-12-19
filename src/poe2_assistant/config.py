@@ -23,6 +23,12 @@ class Config:
     tls_key: str | None = None
 
 
+def read_toml(path: str) -> dict:
+    """Reads a TOML file; a UTF-8 byte order mark (written by some Windows editors) is ignored."""
+    with open(path, encoding="utf-8-sig") as f:
+        return tomllib.loads(f.read())
+
+
 # Where setup.ps1 puts Path of Building if config.toml names no other folder
 DEFAULT_POB = os.path.join(REPO, "pob")
 
@@ -33,8 +39,7 @@ def load(path: str | None = None) -> Config:
     path = path or os.path.join(REPO, "config.toml")
     d = {}
     if os.path.exists(path):
-        with open(path, "rb") as f:
-            d = tomllib.load(f)
+        d = read_toml(path)
     pob = d.get("pob", {}).get("path") or DEFAULT_POB
     if not os.path.isabs(pob):
         pob = os.path.join(REPO, pob)

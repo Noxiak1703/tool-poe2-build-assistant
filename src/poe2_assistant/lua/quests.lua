@@ -22,7 +22,7 @@ for i, o in ipairs(pen and pen.list or {}) do
 end
 
 local quests = {}
-for _, q in ipairs(data.questRewards) do
+for _, q in ipairs(data.questRewards or {}) do  -- newer PoB versions have no quest data
 	if q.useConfig ~= false and q.Act <= 4 then
 		local key = "quest" .. q.Description .. q.Area .. q.Info
 		local v = byVar[key]
@@ -52,9 +52,25 @@ if f then
 	overlay = require("dkjson").decode(f:read("*a")) or {}
 	f:close()
 end
+-- PoB versions without quest data: acts 1 to 4 from the tool's own list
+if not data.questRewards then
+	for _, q in ipairs(C.QUESTS_ACT1_4) do
+		local e = { var = q.pobKey, act = q.act, description = "Act " .. q.act, area = q.area, info = q.info,
+			value = C.fallbackQuestValue(overlay, input, q), source = "tool" }
+		if q.options then
+			e.type = "list"
+			e.options = { "None" }
+			for _, o in ipairs(q.options) do e.options[#e.options + 1] = o end
+		else
+			e.type = "check"
+			e.stat = q.stat
+		end
+		quests[#quests + 1] = e
+	end
+end
 for _, q in ipairs(C.QUESTS_1_0) do
 	quests[#quests + 1] = { var = C.QUEST_PREFIX .. q.id, act = q.act, area = q.area, info = "", type = "check",
 		stat = q.stat, value = C.questDone(overlay, q), source = "1.0" }
 end
 
-C.emit({ penalty = penalty, quests = quests })
+C.emit({ penalty = penalty, quests = quests, pobQuests = data.questRewards ~= nil })
