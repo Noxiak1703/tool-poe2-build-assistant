@@ -18,6 +18,24 @@ function M.loadBuild(path)
 	dofile("HeadlessWrapper.lua")
 	loadBuildFromXML(M.readFile(path), "assistant")
 	print = M.realPrint
+	M.applyConfigOverlay()
+end
+
+-- The character's own Configuration settings (quest progress, act penalty) from quests.json,
+-- laid over the build's settings without changing the build file. The file name comes in POBTOOL_CONFIG.
+function M.applyConfigOverlay()
+	local p = os.getenv("POBTOOL_CONFIG")
+	if not p or p == "" then return end
+	local f = io.open(p, "rb")
+	if not f then return end
+	local overlay = require("dkjson").decode(f:read("*a"))
+	f:close()
+	if type(overlay) ~= "table" then return end
+	local input = build.configTab.input
+	for k, v in pairs(overlay) do input[k] = v end
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame")
 end
 
 -- Prints the result as a single JSON line after a marker (Python only reads that line)

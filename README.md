@@ -15,6 +15,7 @@ For players who want to make build decisions with real numbers without operating
 - Paste a jewel → tried in every jewel socket of the passive tree that is allocated or a few points away (path included)
 - Summarise the build and point out weaknesses
 - Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
+- Quest progress: tick the quest rewards you have and set the current act; every calculation uses them. They are stored per character in `quests.json` and laid over the build's Configuration settings, so a re-import in PoB does not reset them. PoB's quest list after Act 4 does not match PoE2 1.0 yet.
 - Support gems: what each current support of a skill is worth, which supports would add the most, and the best swap for the weakest one
 - Upgrade plan per character: an ordered list of planned upgrades that the assistant keeps for you. Entries can have a measurable target (e.g. cold resistance 75), which is checked against the current build. A weak spot check lists facts for the plan: resistances below maximum, missing attributes, empty slots, weapons and armour with old base types, and the level and attribute limits for trade searches.
 

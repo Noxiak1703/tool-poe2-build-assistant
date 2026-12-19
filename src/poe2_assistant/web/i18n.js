@@ -123,6 +123,14 @@ const TRANSLATIONS = {
       "Attributknoten auf dem Weg zählen ohne Wert; im Spiel wählst du je +5 Stärke, Geschick oder Intelligenz.",
     "Importing the character": "Importiere den Charakter", "Imported: {list}": "Importiert: {list}",
     "Imported, no changes": "Importiert, keine Änderungen", "Build file unchanged": "Build-Datei unverändert",
+    "Quests": "Quests", "Loading…": "Lade …", "Saving quest progress": "Speichere den Questfortschritt",
+    "Quest rewards and the act change the numbers everywhere in the tool.": "Quest-Belohnungen und der Akt verändern die Zahlen überall im Tool.",
+    "Current act": "Aktueller Akt", "Elemental resistance penalty": "Abzug auf Elementarwiderstände", "Act {n}": "Akt {n}",
+    "Compare your resistances in game with the overview. In 1.0, Act 5 applied −50 % in game, while PoB lists −40 %.":
+      "Vergleiche deine Widerstände im Spiel mit der Übersicht. In 1.0 galten in Akt 5 im Spiel −50 %, PoB nennt −40 %.",
+    "PoB's quest list after Act 4 does not match 1.0 yet: these are older quests. Use one only if its reward is the same as the one you got in game.":
+      "PoBs Quest-Liste nach Akt 4 passt noch nicht zu 1.0: Das sind ältere Quests. Nutze einen Eintrag nur, wenn seine Belohnung der entspricht, die du im Spiel bekommen hast.",
+    "Not done / nothing chosen": "Nicht erledigt / nichts gewählt",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

@@ -1,4 +1,8 @@
-"""Runs Path of Building headless and returns the results as Python data."""
+"""Runs Path of Building headless and returns the results as Python data.
+
+Every call takes an optional `config`: the path of a character's quests.json, whose Configuration
+settings (quest rewards, act penalty) are laid over the build's own settings for that calculation.
+"""
 import json
 import os
 import subprocess
@@ -15,9 +19,13 @@ class PobError(RuntimeError):
     pass
 
 
-def run(pob_path: str, script: str, *args: str, timeout: int = 180) -> dict:
+def run(pob_path: str, script: str, *args: str, timeout: int = 180, config: str | None = None) -> dict:
     cmd = [sys.executable, "-I", "-X", "utf8", RUNNER, pob_path, os.path.join(LUA_DIR, script), *args]
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    env = dict(os.environ)
+    env.pop("POBTOOL_CONFIG", None)
+    if config and os.path.isfile(config):
+        env["POBTOOL_CONFIG"] = os.path.abspath(config)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
     for line in p.stdout.splitlines():
         if line.startswith(MARKER):
             return json.loads(line[len(MARKER):])
@@ -25,24 +33,29 @@ def run(pob_path: str, script: str, *args: str, timeout: int = 180) -> dict:
     raise PobError(f"PoB call {script} returned no result (exit code {p.returncode}): {err}")
 
 
-# Paths are made absolute because the Lua scripts run in PoB's src/ folder.
-
-def build_info(pob_path: str, build_xml: str) -> dict:
-    return run(pob_path, "build_info.lua", os.path.abspath(build_xml))
-
-
-def compare_item(pob_path: str, build_xml: str, item_text: str, slot: str = "auto") -> dict:
-    fd, path = tempfile.mkstemp(suffix=".txt", prefix="poe2-item-")
+def _with_text_file(text: str, prefix: str, fn):
+    fd, path = tempfile.mkstemp(suffix=".txt", prefix=prefix)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(item_text)
-        r = run(pob_path, "compare_item.lua", os.path.abspath(build_xml), path, slot)
+            f.write(text)
+        return fn(path)
     finally:
         os.remove(path)
+
+
+# Paths are made absolute because the Lua scripts run in PoB's src/ folder.
+
+def build_info(pob_path: str, build_xml: str, config: str | None = None) -> dict:
+    return run(pob_path, "build_info.lua", os.path.abspath(build_xml), config=config)
+
+
+def compare_item(pob_path: str, build_xml: str, item_text: str, slot: str = "auto", config: str | None = None) -> dict:
+    r = _with_text_file(item_text, "poe2-item-", lambda p: run(
+        pob_path, "compare_item.lua", os.path.abspath(build_xml), p, slot, config=config))
     if r.get("isJewel"):
         # A jewel goes into a passive tree socket: compare it there instead
         socket = slot if slot.lower().startswith(("jewel", "#")) or slot.isdigit() else "auto"
-        j = compare_jewel(pob_path, build_xml, item_text, socket)
+        j = compare_jewel(pob_path, build_xml, item_text, socket, config=config)
         # A socket named by the notable next to it ("near Conservative Casting"): keep only those
         name = slot.lower().removeprefix("near ").strip()
         if socket == "auto" and name not in ("", "auto") and "options" in j:
@@ -53,27 +66,27 @@ def compare_item(pob_path: str, build_xml: str, item_text: str, slot: str = "aut
     return {"kind": "item", **r}
 
 
-def suggest_passives(pob_path: str, build_xml: str, max_points: int = 4, top: int = 6) -> dict:
-    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "suggest", str(max_points), str(top))
+def suggest_passives(pob_path: str, build_xml: str, max_points: int = 4, top: int = 6, config: str | None = None) -> dict:
+    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "suggest", str(max_points), str(top), config=config)
 
 
-def passive_node(pob_path: str, build_xml: str, name: str) -> dict:
-    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "node", name)
+def passive_node(pob_path: str, build_xml: str, name: str, config: str | None = None) -> dict:
+    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "node", name, config=config)
 
 
-def gem_options(pob_path: str, build_xml: str, skill: str = "", top: int = 6) -> dict:
-    return run(pob_path, "gems.lua", os.path.abspath(build_xml), skill, str(top), timeout=600)
+def gem_options(pob_path: str, build_xml: str, skill: str = "", top: int = 6, config: str | None = None) -> dict:
+    return run(pob_path, "gems.lua", os.path.abspath(build_xml), skill, str(top), timeout=600, config=config)
 
 
-def tree(pob_path: str, build_xml: str) -> dict:
-    return run(pob_path, "tree.lua", os.path.abspath(build_xml))
+def tree(pob_path: str, build_xml: str, config: str | None = None) -> dict:
+    return run(pob_path, "tree.lua", os.path.abspath(build_xml), config=config)
 
 
-def compare_jewel(pob_path: str, build_xml: str, jewel_text: str, socket: str = "auto", max_points: int = 4) -> dict:
-    fd, path = tempfile.mkstemp(suffix=".txt", prefix="poe2-jewel-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(jewel_text)
-        return run(pob_path, "jewels.lua", os.path.abspath(build_xml), path, socket, str(max_points))
-    finally:
-        os.remove(path)
+def compare_jewel(pob_path: str, build_xml: str, jewel_text: str, socket: str = "auto", max_points: int = 4,
+                  config: str | None = None) -> dict:
+    return _with_text_file(jewel_text, "poe2-jewel-", lambda p: run(
+        pob_path, "jewels.lua", os.path.abspath(build_xml), p, socket, str(max_points), config=config))
+
+
+def quests(pob_path: str, build_xml: str, config: str | None = None) -> dict:
+    return run(pob_path, "quests.lua", os.path.abspath(build_xml), config=config)

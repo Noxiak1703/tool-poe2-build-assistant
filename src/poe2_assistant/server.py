@@ -160,19 +160,21 @@ def make_handler(app: App):
                     ov = c.cached("overview", tb.overview)
                     return {**ov, "weak_spots": weak_spots(ov)} if "error" not in ov else ov
                 if what == "tree":
-                    return c.cached("tree", lambda: pob.tree(c.cfg.pob_path, c.xml))
+                    return c.cached("tree", lambda: pob.tree(c.cfg.pob_path, c.xml, config=tb.config))
                 if what == "passives":
                     pts = min(max(int(q.get("max_points") or 4), 1), 8)
-                    return c.cached(f"passives{pts}", lambda: pob.suggest_passives(c.cfg.pob_path, c.xml, pts, 8))
+                    return c.cached(f"passives{pts}", lambda: pob.suggest_passives(c.cfg.pob_path, c.xml, pts, 8, config=tb.config))
                 if what == "passive":
                     node = q.get("node") or ""
-                    r = c.cached(f"passive:{node}", lambda: pob.passive_node(c.cfg.pob_path, c.xml, node))
+                    r = c.cached(f"passive:{node}", lambda: pob.passive_node(c.cfg.pob_path, c.xml, node, config=tb.config))
                     return {**r, "condensed": condense_passive_node(r)} if "error" not in r else r
                 if what == "gems":
                     skill = q.get("skill") or ""
-                    return c.cached(f"gems:{skill}", lambda: pob.gem_options(c.cfg.pob_path, c.xml, skill, 8))
+                    return c.cached(f"gems:{skill}", lambda: pob.gem_options(c.cfg.pob_path, c.xml, skill, 8, config=tb.config))
                 if what == "plan":
                     return json.loads(tb.run("show_plan", {}))
+                if what == "quests":
+                    return c.cached("quests", lambda: pob.quests(c.cfg.pob_path, c.xml, config=tb.config))
                 if what == "chat":
                     return {"messages": [m for m in c.assistant.messages if m["role"] in ("user", "assistant") and m.get("content")]}
                 if what == "chat/status":  # progress while an answer is being worked out
@@ -184,7 +186,7 @@ def make_handler(app: App):
                     if not text:
                         raise ValueError("Paste an item text first.")
                     with c.lock:
-                        r = pob.compare_item(c.cfg.pob_path, c.xml, text, str(body.get("slot") or "auto"))
+                        r = pob.compare_item(c.cfg.pob_path, c.xml, text, str(body.get("slot") or "auto"), config=tb.config)
                     # Jewels: the UI shows the sockets itself, so it gets the structured result
                     return r if r.get("kind") == "jewel" else condense_comparison(r)
                 if what == "plan":
@@ -209,6 +211,8 @@ def make_handler(app: App):
                         c.chat_lock.release()
                 if what == "refresh":
                     return refresh(c)
+                if what == "quests":
+                    return save_quests(c, body.get("values") or {})
                 if what == "chat/reset":
                     c._reset()
                     return {"ok": True}
@@ -245,6 +249,29 @@ def make_handler(app: App):
 
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def save_quests(c: "Character", values: dict) -> dict:
+    """Stores quest progress and the act penalty in the character's quests.json.
+    Only settings that PoB offers for quests (and the resistance penalty) are accepted."""
+    known = c.cached("quests", lambda: pob.quests(c.cfg.pob_path, c.xml, config=c.toolbox.config))
+    allowed = {"resistancePenalty": [o["value"] for o in known["penalty"]["options"]]}
+    for q in known["quests"]:
+        allowed[q["var"]] = [True, False] if q["type"] == "check" else q["options"]
+    overlay = {}
+    if os.path.isfile(c.toolbox.config):
+        with open(c.toolbox.config, encoding="utf-8") as f:
+            overlay = json.load(f)
+    for k, v in values.items():
+        if k not in allowed or v not in allowed[k]:
+            raise ValueError(f"Unknown quest setting or value: {k} = {v!r}")
+        overlay[k] = v
+    with open(c.toolbox.config, "w", encoding="utf-8") as f:
+        json.dump(overlay, f, ensure_ascii=False, indent=1)
+    # Every number depends on these settings: drop all cached results
+    c.cache = {}
+    c.toolbox._overview = None
+    return c.cached("quests", lambda: pob.quests(c.cfg.pob_path, c.xml, config=c.toolbox.config))
 
 
 def refresh(c: "Character") -> dict:

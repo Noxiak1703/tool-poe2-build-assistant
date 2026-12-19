@@ -40,7 +40,7 @@ const S = {
   sug: null, sel: null, nodeEval: {}, gems: null, gemsBusy: false, cmp: null, cmpBusy: false,
   plan: null, chatBusy: false, busy: new Set(),
 };
-const VIEWS = ["overview", "tree", "items", "gems", "plan", "chat"];
+const VIEWS = ["overview", "tree", "items", "gems", "plan", "quests", "chat"];
 const api = (what) => `/api/c/${encodeURIComponent(S.char)}/${what}`;
 
 function setBusy(key, on) { on ? S.busy.add(key) : S.busy.delete(key); renderStatus(); }
@@ -81,12 +81,13 @@ function show(v) {
   });
   if (v === "tree") { loadTree(); queueDraw(); }
   if (v === "plan") loadPlan();
+  if (v === "quests") loadQuests();
   if (v === "chat") scrollChat();
   renderView();
 }
 function renderView() {
   if (!S.char) return;
-  ({ overview: renderOverview, tree: renderInspector, items: renderItems, gems: renderGems, plan: renderPlan }[S.view] || (() => {}))();
+  ({ overview: renderOverview, tree: renderInspector, items: renderItems, gems: renderGems, plan: renderPlan, quests: renderQuests }[S.view] || (() => {}))();
 }
 document.querySelectorAll(".nav button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
 matchMedia("(min-width: 1180px)").addEventListener("change", () => { if (S.view === "chat") show("overview"); });
@@ -316,6 +317,51 @@ function renderPlan() {
       const e = [...p.open, ...p.done].find((x) => x.id === id);
       if (confirm(t("Delete “{title}” from the plan? This cannot be undone.", { title: e?.title }))) planOp("remove_plan_entry", { id });
     }
+  }));
+}
+
+/* ---------- Quests: progress as PoB models it (stored per character, laid over the build) ---------- */
+async function loadQuests() {
+  if (!S.char) return;
+  try { S.quests = await call(api("quests")); } catch (e) { S.quests = { error: e.message }; }
+  if (S.view === "quests") renderQuests();
+}
+async function saveQuest(values) {
+  setBusy("Saving quest progress", true);
+  try {
+    S.quests = await call(api("quests"), { values });
+    // Every number depends on these settings: reload the build and drop results calculated before
+    Object.assign(S, { ps: null, gems: null, cmp: null, nodeEval: {} });
+    S.ov = await call(api("overview"));
+    renderStatus();
+  } catch (e) { S.error = e.message; }
+  setBusy("Saving quest progress", false);
+  if (S.view === "quests") renderQuests();
+}
+function renderQuests() {
+  const el = $("view-quests"), q = S.quests;
+  if (!q) { el.innerHTML = `<div class="msg">${t("Loading…")}</div>`; return; }
+  if (q.error) { el.innerHTML = `<div class="msg err">${esc(q.error)}</div>`; return; }
+  const acts = [...new Set(q.quests.map((x) => x.act))];
+  const optText = (o) => (o === "None" ? t("Not done / nothing chosen") : o.replace(/\s*\n\s*/g, ", "));
+  el.innerHTML = `<div class="page-head"><h1>${t("Quests")}</h1><span class="sub">${t("Quest rewards and the act change the numbers everywhere in the tool.")}</span></div>` +
+    `<div class="grid">` +
+    `<section class="panel"><h2>${t("Current act")}</h2>` +
+      `<div class="quest pick"><div class="n">${t("Elemental resistance penalty")}</div>` +
+      `<select data-var="resistancePenalty">${q.penalty.options.map((o) => `<option value="${o.value}" ${o.value === q.penalty.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>` +
+      `<div class="note">${t("Compare your resistances in game with the overview. In 1.0, Act 5 applied −50 % in game, while PoB lists −40 %.")}</div></section>` +
+    acts.map((a) => `<section class="panel"><h2>${t("Act {n}", { n: a })}</h2>` +
+      (a > 4 ? `<div class="warnbox">${t("PoB's quest list after Act 4 does not match 1.0 yet: these are older quests. Use one only if its reward is the same as the one you got in game.")}</div>` : "") +
+      q.quests.filter((x) => x.act === a).map((x) => x.type === "check"
+        ? `<label class="quest"><span class="n">${esc(x.area)} · ${esc(x.info)}</span><span class="d">${esc((x.stat || "").replace(/\s*\n\s*/g, ", "))}</span>` +
+          `<span class="switch"><input type="checkbox" data-var="${esc(x.var)}" ${x.value ? "checked" : ""}><span></span></span></label>`
+        : `<div class="quest pick"><div class="n">${esc(x.area)} · ${esc(x.info)}</div>` +
+          `<select data-var="${esc(x.var)}">${x.options.map((o) => `<option value="${esc(o)}" ${o === x.value ? "selected" : ""}>${esc(optText(o))}</option>`).join("")}</select></div>`
+      ).join("") + `</section>`).join("") +
+    `</div>`;
+  el.querySelectorAll("[data-var]").forEach((inp) => (inp.onchange = () => {
+    const v = inp.type === "checkbox" ? inp.checked : inp.dataset.var === "resistancePenalty" ? Number(inp.value) : inp.value;
+    saveQuest({ [inp.dataset.var]: v });
   }));
 }
 
@@ -708,7 +754,7 @@ async function pickChar(name) {
   S.char = name; localStorage.setItem("char", name);
   $("charSub").textContent = "";
   const keepError = S.refreshing === false && S.error;  // an import error stays visible after the reload
-  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, error: keepError || null });
+  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, quests: null, error: keepError || null });
   tview = null;
   $("view-items").dataset.ready = "";
   renderView(); renderStatus(); loadChat();
@@ -720,6 +766,7 @@ async function pickChar(name) {
   renderView(); renderStatus();
   if (S.view === "tree") loadTree();
   if (S.view === "plan") loadPlan();
+  if (S.view === "quests") loadQuests();
 }
 $("charSel").onchange = (e) => pickChar(e.target.value);
 function fillChars(selected) {

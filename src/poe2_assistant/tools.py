@@ -416,13 +416,18 @@ class Toolbox:
         self.items: list[str] = []  # item texts as the user pasted them
         self._overview = None
 
+    @property
+    def config(self) -> str:
+        """The character's quests.json: quest progress and act penalty laid over the build's settings."""
+        return os.path.join(self.character_dir, "quests.json")
+
     def add_item(self, text: str) -> int:
         self.items.append(text)
         return len(self.items)
 
     def overview(self) -> dict:
         if self._overview is None:
-            self._overview = condense_overview(pob.build_info(self.pob_path, self.build_xml))
+            self._overview = condense_overview(pob.build_info(self.pob_path, self.build_xml, config=self.config))
         return self._overview
 
     def _current_stats(self) -> dict:
@@ -488,17 +493,17 @@ class Toolbox:
                 nr = int(args.get("item_nr", 0))
                 if not 1 <= nr <= len(self.items):
                     return json.dumps({"error": f"There is no [Item {nr}]. Items pasted: {len(self.items)}"})
-                r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], args.get("slot") or "auto")
+                r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], args.get("slot") or "auto", config=self.config)
                 return json.dumps(condense_comparison(r), ensure_ascii=False)
             if name == "suggest_passives":
                 max_points = min(max(int(args.get("max_points") or 4), 1), 8)  # larger values get slow
-                r = pob.suggest_passives(self.pob_path, self.build_xml, max_points)
+                r = pob.suggest_passives(self.pob_path, self.build_xml, max_points, config=self.config)
                 return json.dumps(condense_passives(r), ensure_ascii=False)
             if name == "evaluate_passive":
-                r = pob.passive_node(self.pob_path, self.build_xml, str(args.get("name") or ""))
+                r = pob.passive_node(self.pob_path, self.build_xml, str(args.get("name") or ""), config=self.config)
                 return json.dumps(condense_passive_node(r), ensure_ascii=False)
             if name == "gem_options":
-                r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""))
+                r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""), config=self.config)
                 return json.dumps(condense_gems(r), ensure_ascii=False)
             return json.dumps({"error": f"Unknown tool: {name}"})
         except (pob.PobError, PlanError, ValueError) as e:
