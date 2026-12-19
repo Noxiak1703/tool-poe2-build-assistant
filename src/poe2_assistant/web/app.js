@@ -8,6 +8,21 @@ const pct = (v, d = 1) => (v == null ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sign = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "muted");
 
+// Readable names for PoB's output keys; requirements are better when they go down
+const STAT_NAMES = {
+  Life: "Life", EnergyShield: "Energy shield", Mana: "Mana", Spirit: "Spirit", SpiritUnreserved: "Unreserved spirit",
+  TotalEHP: "Effective HP", Armour: "Armour", Evasion: "Evasion", EvadeChance: "Chance to evade", BlockChance: "Block chance",
+  FireResistOverCap: "Fire res over cap", ColdResistOverCap: "Cold res over cap", LightningResistOverCap: "Lightning res over cap",
+  Str: "Strength", Dex: "Dexterity", Int: "Intelligence",
+  ReqStr: "Strength required", ReqDex: "Dexterity required", ReqInt: "Intelligence required",
+  PhysicalMaximumHitTaken: "Largest physical hit", FireMaximumHitTaken: "Largest fire hit", ColdMaximumHitTaken: "Largest cold hit",
+  LightningMaximumHitTaken: "Largest lightning hit", ChaosMaximumHitTaken: "Largest chaos hit",
+  LifeRegenRecovery: "Life regeneration /s", ManaRegenRecovery: "Mana regeneration /s",
+  LifeLeechGainRate: "Life leech /s", ManaLeechGainRate: "Mana leech /s", MovementSpeed: "Movement speed %",
+};
+const statName = (k) => STAT_NAMES[k] || k;
+const statTone = (k, diff) => sign(/^Req/.test(k) ? -diff : diff);
+
 async function call(path, body) {
   const opt = body === undefined ? { cache: "no-store" } :
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -58,7 +73,12 @@ function show(v) {
   if (v === "chat" && matchMedia("(min-width: 1180px)").matches) v = S.view && S.view !== "chat" ? S.view : "overview";
   S.view = v; localStorage.setItem("view", v);
   document.body.dataset.v = v;
-  document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  // Inactive views are hidden for screen readers and page text too, not only visually
+  document.querySelectorAll("main.view").forEach((m) => (m.hidden = m.id !== `view-${v}`));
+  document.querySelectorAll(".nav button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.v === v);
+    b.setAttribute("aria-current", b.dataset.v === v ? "page" : "false");
+  });
   if (v === "tree") { loadTree(); queueDraw(); }
   if (v === "plan") loadPlan();
   if (v === "chat") scrollChat();
@@ -107,7 +127,7 @@ function renderOverview() {
     `</section>` +
     `<section class="panel"><h2>Defence</h2><div class="kvs">` +
       [["Life", s.Life], ["Energy shield", s.EnergyShield], ["Mana", s.Mana], ["EHP", s.TotalEHP], ["Evasion", s.Evasion], ["Armour", s.Armour],
-       ["Spirit free", s.SpiritUnreserved], ["Move speed", s.MovementSpeed, "%"]]
+       ["Spirit free", s.SpiritUnreserved], ["Move speed", s.MovementSpeed, "%"], ["Life leech /s", s.LifeLeechGainRate]]
         .map(([k, v, u]) => `<div class="kv"><div class="k">${k}</div><div class="v">${u ? pct(v) : fmt(v)}</div></div>`).join("") +
     `</div></section>` +
     `<section class="panel"><h2>Resistances</h2>${["Fire", "Cold", "Lightning", "Chaos"].map(resRow).join("")}` +
@@ -115,7 +135,9 @@ function renderOverview() {
     `<section class="panel"><h2>Worth a look</h2><div class="facts">${facts.map(([t, x]) =>
       `<div class="fact"><span class="dot ${t}"></span><span>${esc(x)}</span></div>`).join("")}</div></section>` +
     `<section class="panel"><h2>Equipment</h2><table class="t"><tr><th>Slot</th><th>Item</th><th class="v">Base lvl</th></tr>` +
-      eq.map((e) => `<tr><td class="muted">${esc(e.slot)}</td><td>${esc(e.item.name)}</td><td class="v">${fmt(e.item.baseLevel)}</td></tr>`).join("") +
+      // Base level only where the base sets damage or defences; for jewellery and belts the implicit matters
+      eq.map((e) => `<tr><td class="muted">${esc(e.slot)}</td><td>${esc(e.item.name)}</td>` +
+        `<td class="v">${/^(Weapon|Helmet|Body|Gloves|Boots)/.test(e.slot) ? fmt(e.item.baseLevel) : ""}</td></tr>`).join("") +
     `</table></section></div>`;
 }
 
@@ -149,8 +171,9 @@ function renderItems() {
           "Below max afterwards: " + o.resistances_below_max_after.map(esc).join(", ") : "All resistances at max"}</div></div>` +
       `<table class="t" style="margin-top:10px"><tr><th>Resistance</th><th class="v">Before</th><th class="v">After</th></tr>` +
         Object.entries(o.resistances).map(([k, v]) => `<tr><td>${k}</td><td class="v">${fmt(v.before)}</td><td class="v ${v.after !== v.before ? sign(v.after - v.before) : ""}">${fmt(v.after)}</td></tr>`).join("") + `</table>` +
-      (Object.keys(o.other_stats_changed).length ? `<table class="t" style="margin-top:10px"><tr><th>Other changes</th><th class="v">Change</th></tr>` +
-        Object.entries(o.other_stats_changed).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="v ${sign(v.diff)}">${v.diff > 0 ? "+" : ""}${fmt(v.diff, Math.abs(v.diff) < 10 ? 1 : 0)}</td></tr>`).join("") + `</table>` : "") +
+      (Object.keys(o.other_stats_changed).length ? `<table class="t" style="margin-top:10px"><tr><th>Other changes</th><th class="v">Before → after</th><th class="v">Change</th></tr>` +
+        Object.entries(o.other_stats_changed).map(([k, v]) => `<tr><td>${esc(statName(k))}</td><td class="v">${fmt(v.before, v.before % 1 ? 1 : 0)} → ${fmt(v.after, v.after % 1 ? 1 : 0)}</td>` +
+          `<td class="v ${statTone(k, v.diff)}">${v.diff > 0 ? "+" : ""}${fmt(v.diff, Math.abs(v.diff) < 10 ? 1 : 0)}</td></tr>`).join("") + `</table>` : "") +
       `<details class="note"><summary>Damage of all skills</summary><table class="t">` +
         Object.entries(o.damage).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="v">${fmt(v.before)} → ${fmt(v.after)}</td><td class="v ${sign(v.percent)}">${pct(v.percent)}</td></tr>`).join("") +
       `</table></details></section>`).join("") + `</div>`;
@@ -165,6 +188,10 @@ async function compareItem() {
 }
 
 /* ---------- Gems ---------- */
+// Supports with a usage condition: PoB counts their bonus as if always active
+const usageNote = (x) => x.usageCondition
+  ? `<br><span style="color:var(--warn)">PoB counts this bonus as if always active. In game: ${esc(x.usageCondition)}</span>` : "";
+
 function renderGems() {
   const el = $("view-gems"), o = S.ov;
   const names = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
@@ -183,11 +210,14 @@ function renderGems() {
       `<section class="panel"><h2>Current supports<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
         (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">of the damage is lost without it</span></div>`).join("") + `</div></section>` +
       `<section class="panel"><h2>Best swaps</h2><div class="rows">` +
-        (swaps.length ? swaps.map((x) => `<div class="row"><span class="n">${esc(x.add)} <span class="muted">for ${esc(x.remove)}</span></span><span class="v pos">${pct(x.dpsPercent)}</span><span class="d">tier ${x.tier}</span></div>`).join("")
+        (swaps.length ? swaps.map((x) => `<div class="row"><span class="n">${esc(x.add)} <span class="muted">for ${esc(x.remove)}</span></span>` +
+          `<span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? "up to " : ""}${pct(x.dpsPercent)}</span><span class="d">tier ${x.tier}${usageNote(x)}</span></div>`).join("")
           : `<div class="empty">No swap gains damage.</div>`) + `</div></section>` +
       `<section class="panel"><h2>Add if you have a free socket</h2><div class="rows">` +
-        (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v pos">${pct(x.dpsPercentIfAdded)}</span>` +
-          `<span class="d">tier ${x.tier}${x.replacesSameFamily ? ` · same family as ${esc(x.replacesSameFamily)}` : ""}${x.usedInOtherSkills ? ` · used in ${x.usedInOtherSkills.map(esc).join(", ")}` : ""}</span></div>`).join("") + `</div></section>` +
+        (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? "up to " : ""}${pct(x.dpsPercentIfAdded)}</span>` +
+          `<span class="d">tier ${x.tier}${x.replacesSameFamily ? ` · same family as ${esc(x.replacesSameFamily)}` : ""}${x.usedInOtherSkills ? ` · used in ${x.usedInOtherSkills.map(esc).join(", ")}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
+      ((g.config || []).length ? `<section class="panel"><h2>PoB calculates with these settings</h2><div class="note" style="margin:0 0 8px">From the build's Configuration tab. Change them in PoB if they do not match how you play.</div><div class="rows">` +
+        g.config.map((c) => `<div class="row"><span class="n">${esc(c.label)}</span><span class="v muted" style="font-family:var(--ui)">${esc(String(c.value).split("\n")[0])}</span></div>`).join("") + `</div></section>` : "") +
       ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>Check in game first</h2>` +
         `<div class="warnbox">These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.</div><div class="rows">` +
         g.unverifiedAvailability.map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v muted">${pct(x.dpsPercentIfAdded)}</span></div>`).join("") + `</div></section>` : "") +
@@ -447,13 +477,25 @@ function drawTree() {
   const showAll = tview.w < 4500;
   cx.textAlign = "center"; cx.lineJoin = "round";
   cx.font = `600 ${12 * px}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+  // Labels by priority (selected, suggested, allocated, other notables); a label that would
+  // overlap one already placed is left out, so names never pile up on each other.
+  const cand = [];
   for (const n of T.nodes) {
-    if (!inV(n.x, n.y) || tview.w > 30000) continue;
+    if (!n.n || !inV(n.x, n.y) || tview.w > 30000) continue;
     const notable = n.t === "s" || n.t === "k", isT = targets.has(n.id);
-    if (!((notable && (n.a || n.asc)) || isT || (notable && showAll) || S.sel === n.id)) continue;
+    const prio = S.sel === n.id ? 0 : isT ? 1 : notable && (n.a || n.asc) ? 2 : notable && showAll ? 3 : -1;
+    if (prio >= 0) cand.push([prio, n, isT]);
+  }
+  cand.sort((a, b) => a[0] - b[0]);
+  const placed = [], lh = 15 * px, gap = 3 * px;
+  for (const [, n, isT] of cand) {
     const y = n.y - (n.ow || n.tw || 30) - 4 * px;
-    cx.lineWidth = 3.5 * px; cx.strokeStyle = "rgba(7, 7, 10, .9)"; cx.strokeText(n.n || "", n.x, y);
-    cx.fillStyle = S.sel === n.id ? "#ffb547" : n.a ? "#f3e3b5" : isT ? "#49c26b" : "#a09a8c"; cx.fillText(n.n || "", n.x, y);
+    const w = cx.measureText(n.n).width;
+    const r = [n.x - w / 2 - gap, y - lh, n.x + w / 2 + gap, y + gap];
+    if (placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
+    placed.push(r);
+    cx.lineWidth = 3.5 * px; cx.strokeStyle = "rgba(7, 7, 10, .9)"; cx.strokeText(n.n, n.x, y);
+    cx.fillStyle = S.sel === n.id ? "#ffb547" : n.a ? "#f3e3b5" : isT ? "#49c26b" : "#a09a8c"; cx.fillText(n.n, n.x, y);
   }
   for (const [id, no] of targets) {
     const n = byId.get(id); if (!n || !inV(n.x, n.y)) continue;

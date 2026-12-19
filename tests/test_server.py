@@ -24,6 +24,9 @@ class Server(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         os.makedirs(os.path.join(cls.tmp.name, "chars", "ranger"))
+        os.makedirs(os.path.join(cls.tmp.name, "chars", "witch"))
+        with open(os.path.join(cls.tmp.name, "chars", "witch", "character.toml"), "w") as f:
+            f.write('build = "missing.xml"\n')
         with open(os.path.join(cls.tmp.name, "secret.txt"), "w") as f:
             f.write("do not serve")
         cfg = Config(pob_path=cls.tmp.name, ollama_url="http://127.0.0.1:1", model="m",
@@ -52,7 +55,12 @@ class Server(unittest.TestCase):
 
     def test_characters(self):
         code, body = self.get("/api/characters")
-        self.assertEqual(json.loads(body)["characters"], ["ranger"])
+        self.assertEqual(json.loads(body)["characters"], ["ranger", "witch"])
+
+    def test_character_toml_with_missing_build(self):
+        code, body = self.get("/api/c/witch/overview")
+        self.assertEqual(code, 400)
+        self.assertIn("does not exist", json.loads(body)["error"])
 
     def test_no_files_outside_the_web_folder(self):
         for p in ("/../secret.txt", "/..%2f..%2fsecret.txt", "/%2e%2e/%2e%2e/config.py", "/treeimg/x/../../secret.txt"):

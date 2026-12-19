@@ -307,6 +307,14 @@ def condense_passive_node(r: dict) -> dict:
     }
 
 
+def _usage_warning(c: dict) -> str:
+    """Supports with a usage condition: PoB counts the bonus as if the condition were always met."""
+    if not c.get("usageCondition"):
+        return ""
+    return (f" [UPPER BOUND: this support has a usage condition that PoB does not model; it counts the bonus "
+            f"as if always active. Gem text: {c['usageCondition']}]")
+
+
 def condense_gems(r: dict) -> dict:
     if "error" in r:
         return r
@@ -317,7 +325,7 @@ def condense_gems(r: dict) -> dict:
             line += f"; same gem family as {c['replacesSameFamily']}, so it would replace it"
         if c.get("usedInOtherSkills"):
             line += f"; already used in: {', '.join(c['usedInOtherSkills'])}"
-        return line
+        return line + _usage_warning(c)
 
     return {
         "skill": r.get("skill"),
@@ -325,6 +333,7 @@ def condense_gems(r: dict) -> dict:
         "current_supports": [f"{s['name']}: worth {-s['dpsPercentIfRemoved']:.1f} % DPS (lost if removed)"
                              for s in r.get("currentSupports") or []],
         "best_swaps": [f"Replace {s['remove']} with {s['add']} (tier {s['tier']}): DPS {s['dpsPercent']:+.1f} %"
+                       + _usage_warning(s)
                        for s in r.get("bestSwaps") or [] if s["dpsPercent"] > 0],  # swaps that lose damage are no option
         "best_to_add": [add_line(c) for c in r.get("bestToAdd") or []],
         "unverified_availability": [f"{c['name']}: DPS {c['dpsPercentIfAdded']:+.1f} % if added"

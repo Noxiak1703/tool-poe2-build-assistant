@@ -38,6 +38,7 @@ M.STAT_KEYS = {
 	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
 	"LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	"LifeRegenRecovery", "ManaRegenRecovery",
+	"LifeLeechGainRate", "ManaLeechGainRate",  -- depend on the skill: calculate with the main damage skill
 }
 
 local function round(v)
@@ -125,6 +126,40 @@ function M.mainDamageGroup(calc)
 	end
 	if best then return best.index, best.name end
 	return build.mainSocketGroup, M.mainSkillName()
+end
+
+-- Settings from PoB's Configuration tab that differ from the default. PoB calculates every
+-- number under these conditions, so they are the assumptions behind the results.
+function M.configSettings()
+	local res = {}
+	local ok, varList = pcall(require, "Modules.ConfigOptions")
+	if not ok then return res end
+	local input = build.configTab and build.configTab.input or {}
+	for _, v in ipairs(varList) do
+		local val = v.var and input[v.var]
+		-- Default: defaultState if given, otherwise the first entry of a list
+		local default = v.defaultState
+		if default == nil and v.type == "list" and v.list and v.list[1] then default = v.list[1].val end
+		if val ~= nil and val ~= false and val ~= default and v.label then
+			local label = v.label:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""):gsub(":%s*$", "")
+			if v.type == "list" and v.list then
+				for _, o in ipairs(v.list) do
+					if o.val == val then val = tostring(o.label):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "") end
+				end
+			end
+			res[#res + 1] = { label = label, value = val == true and "yes" or tostring(val) }
+		end
+	end
+	return res
+end
+
+-- Supports with a usage condition (e.g. "only after moving a distance"): PoB applies their bonus
+-- as if the condition were always met, so their damage gain is an upper bound.
+function M.hasUsageCondition(grantedEffect)
+	for _, t in ipairs(grantedEffect.addSkillTypes or {}) do
+		if t == SkillType.HasUsageCondition then return true end
+	end
+	return false
 end
 
 function M.itemSummary(item)

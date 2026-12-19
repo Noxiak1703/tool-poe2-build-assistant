@@ -81,6 +81,8 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 5. Create one folder per character under `characters/`, e.g. `characters/my-ranger/`.
 6. Save the build in PoB and copy the XML file into that folder (exactly one XML per folder).
    PoB saves builds to `Documents\Path of Building (PoE2)\Builds`.
+   Or point to a build file that stays up to date, with a `character.toml` in the folder:
+   `build = "C:/path/to/My Build.xml"`. The tool then always reads the current file.
 7. Optional: put notes as `.md` files in the same folder (goals, plans). The assistant reads them too.
    The assistant keeps its upgrade plan in the same folder as `plan.json` and `plan.md`.
 
@@ -115,7 +117,7 @@ poe2-assistant --ask "Summarise my build briefly."
 
 - **After a PoE2 patch:** update PoB (`git pull` in the PoB clone). The tool itself usually needs no change,
   because all game data comes from PoB.
-- **After re-importing the character:** copy the new build XML into the character folder.
+- **After re-importing the character:** save it in PoB. With `character.toml` pointing at that file, nothing else is needed; otherwise copy the new XML into the character folder.
 - **Different model:** set `[ollama] model` in `config.toml`. The model must support tool calling.
 - **Answer language:** set `[assistant] language` in `config.toml`, e.g. `"German"`.
 - **New tool:** see [docs/adding-a-tool.md](docs/adding-a-tool.md).
@@ -129,6 +131,9 @@ poe2-assistant --ask "Summarise my build briefly."
 - **Ascendancy points** are not part of the suggestions.
 - **Support gems** are rated by damage of the chosen skill only. Supports whose effect depends on a condition use PoB's configuration of the build.
 - Support gems **without a gem tier** in PoB's data are listed separately and never recommended directly: some no longer exist in the live game (e.g. Bleed I-IV), others are lineage supports that only drop.
+- Supports with a **usage condition** (e.g. Hit and Run: only after moving a distance) are shown as "up to": PoB counts their bonus as if always active.
+- All numbers use the conditions set in the build's **Configuration tab** in PoB; the Gems view lists them.
+- There is **no tool for jewels** yet (jewel sockets in the passive tree).
 - "If added" assumes a free support socket in the skill gem; the tool does not check how many sockets the gem has.
 - The gem rating takes about half a minute, because every candidate needs a full recalculation.
 - **Making a plan** relies on the language model's judgement. With `qwen3:30b` the tool's numbers are reliable, but the model's own priorities are not always sensible (in a test it put chaos resistance first and made up a search value). Best results: ask for specific comparisons first, then tell it which entries to save.

@@ -9,6 +9,7 @@ import argparse
 import glob
 import os
 import sys
+import tomllib
 
 from . import config
 from .agent import Assistant
@@ -31,9 +32,21 @@ def pick_character(folder: str, name: str | None) -> str:
 
 
 def build_xml(path: str) -> str:
+    """The character's build file: the one named in character.toml (build = "..."), so a build that
+    PoB or another tool keeps up to date can be used directly; otherwise the only .xml in the folder."""
+    ct = os.path.join(path, "character.toml")
+    if os.path.exists(ct):
+        with open(ct, "rb") as f:
+            build = tomllib.load(f).get("build")
+        if build:
+            build = build if os.path.isabs(build) else os.path.join(path, build)
+            if not os.path.isfile(build):
+                raise ValueError(f"The build file named in {ct} does not exist: {build}")
+            return build
     xmls = glob.glob(os.path.join(path, "*.xml"))
     if len(xmls) != 1:
-        raise ValueError(f"{path} must contain exactly one build XML (found: {len(xmls)}).")
+        raise ValueError(f"{path} must contain exactly one build XML (found: {len(xmls)}), "
+                         f"or a character.toml with build = \"path to the XML\".")
     return xmls[0]
 
 

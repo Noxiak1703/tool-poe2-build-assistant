@@ -4,7 +4,8 @@ local C = dofile(POBTOOL_DIR .. "/common.lua")
 C.loadBuild(POBTOOL_ARGS[1])
 
 local calc = build.calcsTab:GetMiscCalculator()
-local base = calc({})
+-- Stats with the main damage skill, so skill-dependent values such as leech are filled in
+local base = calc({ mainSocketGroup = (C.mainDamageGroup(calc)) })
 
 local equipment = {}
 for _, slot in ipairs(build.itemsTab.orderedSlots) do
@@ -30,4 +31,5 @@ C.emit({
 	equipment = equipment,
 	emptySlots = emptySlots,
 	skills = C.skillGroups(),
+	config = C.configSettings(),
 })

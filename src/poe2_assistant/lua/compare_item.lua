@@ -40,7 +40,9 @@ if not slots then
 end
 
 local calc = build.calcsTab:GetMiscCalculator()
-local base = calc({})
+-- Stats with the main damage skill, so skill-dependent values such as leech are filled in
+local mainIdx = C.mainDamageGroup(calc)
+local base = calc({ mainSocketGroup = mainIdx })
 local result = {
 	item = C.itemSummary(item),
 	mainSkill = C.mainSkillName(),
@@ -54,7 +56,7 @@ local result = {
 }
 for _, slotName in ipairs(slots) do
 	local extra = { repSlotName = slotName, repItem = item }
-	local ok, o = pcall(calc, extra)
+	local ok, o = pcall(calc, { repSlotName = slotName, repItem = item, mainSocketGroup = mainIdx })
 	if ok then
 		result.options[#result.options + 1] = {
 			slot = slotName,

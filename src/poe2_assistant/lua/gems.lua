@@ -124,6 +124,7 @@ for _, gemData in pairs(data.gems) do
 			end
 			candidates[#candidates + 1] = {
 				name = gemData.name, gemData = gemData, tier = gemData.Tier,
+				usageCondition = C.hasUsageCondition(ge) and ge.description or nil,
 				dpsPercentIfAdded = pct(v),
 				replacesSameFamily = sameFamily,
 				usedInOtherSkills = usedIn[ge.id],
@@ -150,7 +151,8 @@ if weakest then
 		local c = verified[i]
 		local v = tryWith(c.gemData, weakest.gem)
 		if v then
-			swaps[#swaps + 1] = { remove = weakest.name, add = c.name, dpsPercent = pct(v), tier = c.tier }
+			swaps[#swaps + 1] = { remove = weakest.name, add = c.name, dpsPercent = pct(v), tier = c.tier,
+				usageCondition = c.usageCondition }
 		end
 	end
 	dps()
@@ -184,4 +186,5 @@ C.emit({
 	bestSwaps = strip(swaps, top),
 	unverifiedAvailability = strip(unverified, math.min(top, 4)),
 	evaluatedCandidates = evaluated,
+	config = C.configSettings(),
 })
