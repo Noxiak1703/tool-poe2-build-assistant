@@ -35,8 +35,12 @@ def character_settings(path: str) -> dict:
     """Settings from the character folder's character.toml (empty if there is none).
 
     build:        path to the build XML (absolute or relative to the folder)
-    refresh_url:  optional local address that re-imports the character and rewrites the build file;
-                  the UI's Reload calls it with POST before reading the build again
+    poe_character: optional character name in game: Reload imports it from the PoE API with the login
+                  saved in Path of Building, keeps the build's Configuration and rewrites the build file
+    realm:        optional, default "poe2"
+    pob_gui_build: optional PoB build file that gets a copy after each import (only while PoB is closed)
+    refresh_url:  optional local address that re-imports the character and rewrites the build file
+                  (used instead of poe_character); the UI's Reload calls it with POST
     """
     ct = os.path.join(path, "character.toml")
     if not os.path.exists(ct):

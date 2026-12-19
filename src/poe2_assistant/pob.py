@@ -115,5 +115,11 @@ def gem_level(pob_path: str, build_xml: str, skill: str = "", up_to: int = 0, co
     return run(pob_path, "gem_level.lua", os.path.abspath(build_xml), skill, str(up_to or ""), config=config)
 
 
+def import_character(pob_path: str, build_xml: str, character_json: str, out_xml: str) -> dict:
+    """PoB's own character import into a copy of the build (no quest overlay)."""
+    return run(pob_path, "import.lua", os.path.abspath(build_xml), os.path.abspath(character_json),
+               os.path.abspath(out_xml), timeout=300)
+
+
 def quests(pob_path: str, build_xml: str, config: str | None = None) -> dict:
     return run(pob_path, "quests.lua", os.path.abspath(build_xml), config=config)

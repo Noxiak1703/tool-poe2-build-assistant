@@ -93,6 +93,15 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 7. Optional: put notes as `.md` files in the same folder (goals, plans). The assistant reads them too.
    The assistant keeps its upgrade plan in the same folder as `plan.json` and `plan.md`.
 
+### Importing a character
+
+With `poe_character = "<name in game>"` in the character's `character.toml`, **Reload** imports the character
+from the official PoE API, with the login that Path of Building saved (the same request as PoB's own import).
+PoB's import runs headless; the build's Configuration (quest progress, act, enemy settings) is kept, and the
+previous build file is saved as `.bak`. An expired login is only renewed while the PoB window is closed, because
+PoB would otherwise log out. Between two imports of a character there are at least 20 seconds. With
+`pob_gui_build = "<path>"` the result is also copied into that PoB build while PoB is closed.
+
 ## Usage
 
 ### Browser UI

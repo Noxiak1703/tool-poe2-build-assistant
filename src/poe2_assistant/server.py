@@ -9,6 +9,8 @@ The server has no login. It listens on 127.0.0.1 unless --host says otherwise; o
 to your local network (--host 0.0.0.0) if you trust that network.
 """
 import json
+import tempfile
+import shutil
 import mimetypes
 import os
 import re
@@ -24,6 +26,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import builds, history, pob
 from .__main__ import build_xml, character_settings, read_notes
+from . import poe_api
 from .agent import Assistant, from_trade_site
 from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives, appraisal_summary,
                     weak_spots)
@@ -306,13 +309,71 @@ def save_quests(c: "Character", values: dict) -> dict:
     return c.cached("quests", lambda: pob.quests(c.cfg.pob_path, c.xml, config=c.toolbox.config))
 
 
+_import_times: dict[str, float] = {}
+_import_lock = threading.Lock()
+
+
+def import_from_api(c: "Character", settings: dict) -> dict:
+    """Imports the character from the PoE API (poe_character in character.toml) into its build file.
+    The build's own Configuration (quests, act, enemy settings) is kept; the old file is saved as .bak.
+    With pob_gui_build set, the result is also copied into that PoB build while the PoB window is closed."""
+    name = str(settings.get("poe_character") or "").strip()
+    with _import_lock:
+        last = _import_times.get(c.name, 0)
+        if time.time() - last < 20:
+            raise ValueError("Imported just now. Try again in a few seconds.")
+        _import_times[c.name] = time.time()
+    try:
+        body = poe_api.fetch_character(c.cfg.pob_path, name, str(settings.get("realm") or "poe2"))
+    except poe_api.ImportFailed as e:
+        raise ValueError(str(e)) from None
+    tmp = tempfile.mkdtemp(prefix="poe2-import-")
+    jpath, opath = os.path.join(tmp, "character.json"), os.path.join(tmp, "import.xml")
+    try:
+        with open(jpath, "w", encoding="utf-8") as f:
+            f.write(body)
+        with c.lock:
+            r = pob.import_character(c.cfg.pob_path, c.xml, jpath, opath)
+        if r.get("error") or not os.path.isfile(opath):
+            raise ValueError("PoB's import failed: " + str(r.get("error") or "no result"))
+        with open(opath, encoding="utf-8") as f:
+            fresh = f.read()
+        with open(c.xml, encoding="utf-8") as f:
+            current = f.read()
+        try:
+            merged = poe_api.keep_config(fresh, current)
+        except poe_api.ImportFailed as e:
+            raise ValueError(str(e)) from None
+        shutil.copyfile(c.xml, c.xml + ".bak")
+        with open(c.xml + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+            f.write(merged)
+        os.replace(c.xml + ".tmp", c.xml)
+    finally:
+        for p in (jpath, opath):
+            if os.path.exists(p):
+                os.unlink(p)
+        os.rmdir(tmp)
+    gui = settings.get("pob_gui_build")
+    copied = None
+    if gui:
+        if poe_api.pob_window_open():
+            copied = False  # PoB would overwrite it when saving
+        else:
+            shutil.copyfile(c.xml, gui)
+            copied = True
+    return {"character": r.get("name"), "level": r.get("level"), "copiedToPob": copied}
+
+
 def refresh(c: "Character") -> dict:
-    """Re-imports the character with the refresh_url from its character.toml (if any), then reads the
-    build again. The address must be on this PC: it is meant for a local tool that rewrites the build file."""
-    url = character_settings(c.folder).get("refresh_url")
+    """Re-imports the character, then reads the build again: from the PoE API if character.toml names the
+    character (poe_character), otherwise with its refresh_url (a local tool that rewrites the build file)."""
+    settings = character_settings(c.folder)
+    url = settings.get("refresh_url")
     before = os.path.getmtime(c.xml)
     result = {"imported": False, "changes": []}
-    if url:
+    if settings.get("poe_character"):
+        result.update(imported=True, importInfo=import_from_api(c, settings))
+    elif url:
         u = urlparse(url)
         if u.scheme not in ("http", "https") or u.hostname not in LOOPBACK:
             raise ValueError("refresh_url in character.toml must be an http(s) address on this PC (127.0.0.1 or localhost).")
