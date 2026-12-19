@@ -1,0 +1,14 @@
+# Kopiere diese Datei nach config.toml und passe die Werte an.
+# config.toml wird nicht ins Repo eingecheckt.
+
+[pob]
+# Pfad zum lokalen Klon von PathOfBuilding-PoE2 (der Ordner, der "src" enthält)
+pfad = "C:/Pfad/zu/PathOfBuilding-PoE2"
+
+[ollama]
+url = "http://127.0.0.1:11434"
+modell = "qwen3:30b"
+
+[charaktere]
+# Hier liegt pro Charakter ein Ordner mit Build-XML und Notizen
+ordner = "charaktere"

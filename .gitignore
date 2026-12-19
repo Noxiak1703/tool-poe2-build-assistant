@@ -1,0 +1,14 @@
+# Eigene Einstellungen und Charakterdaten bleiben lokal
+config.toml
+charaktere/
+
+# Schlüssel, Tokens, Logs
+*.pem
+*.key
+.env
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
