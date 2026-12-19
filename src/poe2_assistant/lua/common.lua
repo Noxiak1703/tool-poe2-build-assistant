@@ -233,7 +233,13 @@ function M.itemSummary(item)
 	if not item then return nil end
 	return { name = item.name, base = item.baseName, rarity = item.rarity,
 		baseLevel = item.base and item.base.req and item.base.req.level or nil,  -- level of the base type
-		itemLevel = item.itemLevel }
+		itemLevel = item.itemLevel,
+		quality = item.quality,
+		-- weapon damage per second of the item itself (changes with quality and runes, even if the name stays)
+		physicalDps = item.weaponData and item.weaponData[1] and item.weaponData[1].PhysicalDPS
+			and math.floor(item.weaponData[1].PhysicalDPS * 10 + 0.5) / 10 or nil,
+		totalDps = item.weaponData and item.weaponData[1] and item.weaponData[1].TotalDPS
+			and math.floor(item.weaponData[1].TotalDPS * 10 + 0.5) / 10 or nil }
 end
 
 function M.equipped(slotName)

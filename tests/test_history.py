@@ -61,5 +61,24 @@ class History(unittest.TestCase):
         self.assertFalse(history.record(self.dir, {"error": "x"}, 100))
 
 
+
+class QualityTest(unittest.TestCase):
+    def test_quality_and_weapon_dps(self):
+        from poe2_assistant.history import diff
+        a = {"equipment": {"Weapon 1": "Needle"}, "gems": {"Blade of Night": 15}, "gemQuality": {"Blade of Night": 0},
+             "itemQuality": {"Weapon 1": 8}, "weaponDps": {"Weapon 1": {"physical": 226.6, "total": 300}}}
+        b = {"equipment": {"Weapon 1": "Needle"}, "gems": {"Blade of Night": 15}, "gemQuality": {"Blade of Night": 20},
+             "itemQuality": {"Weapon 1": 17}, "weaponDps": {"Weapon 1": {"physical": 245.0, "total": 320}}}
+        kinds = {c["kind"]: c for c in diff(a, b)}
+        self.assertEqual((kinds["gemQuality"]["from"], kinds["gemQuality"]["to"]), (0, 20))
+        self.assertEqual((kinds["itemQuality"]["from"], kinds["itemQuality"]["to"]), (8, 17))
+        self.assertEqual(kinds["weaponDps"]["to"], 245.0)
+
+    def test_old_snapshots_without_quality(self):
+        from poe2_assistant.history import diff
+        a = {"equipment": {}, "gems": {}}
+        b = {"equipment": {}, "gems": {}, "gemQuality": {"X": 20}, "itemQuality": {}, "weaponDps": {}}
+        self.assertEqual(diff(a, b), [])
+
 if __name__ == "__main__":
     unittest.main()

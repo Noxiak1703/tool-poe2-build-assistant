@@ -198,6 +198,8 @@ const TRANSLATIONS = {
     "Support sockets": "Support-Sockel", "as now ({n})": "wie jetzt ({n})", "Best combination": "Beste Kombination", "{n} more sockets": "{n} Sockel mehr",
     "Out first (adds no damage): {list}": "Zuerst raus (bringt keinen Schaden): {list}", "in total so far": "insgesamt bis hier",
     "Calculated together: each support on top of the ones before it. PoB does not know how many sockets your gem has.": "Zusammen gerechnet: jeder Support auf die vorherigen drauf. PoB weiß nicht, wie viele Sockel dein Gem hat.",
+    "{gem} quality {a} → {b} %": "{gem} Qualität {a} → {b} %", "{slot} quality {a} → {b} %": "{slot} Qualität {a} → {b} %",
+    "{slot} physical DPS {a} → {b}": "{slot} physischer DPS {a} → {b}",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

@@ -11,10 +11,13 @@ STATS = ("Life", "TotalEHP", "Mana", "Spirit", "FireResist", "ColdResist", "Ligh
 
 def snapshot(ov: dict) -> dict:
     s = ov.get("stats") or {}
-    gems = {}
+    gems, quality = {}, {}
     for g in ov.get("skills") or []:
         for gem in g.get("gems") or []:
             gems[gem["name"]] = max(gem.get("level") or 0, gems.get(gem["name"], 0))
+            if gem.get("quality") is not None:
+                quality[gem["name"]] = max(gem.get("quality") or 0, quality.get(gem["name"], 0))
+    items = {e["slot"]: e["item"] for e in ov.get("equipment") or [] if not e["slot"].startswith(("Flask", "Charm"))}
     return {
         "level": ov.get("level"), "points": ov.get("points"),
         "mainSkill": ov.get("main_damage_skill"), "dps": ov.get("main_damage_skill_dps"),
@@ -22,6 +25,11 @@ def snapshot(ov: dict) -> dict:
         "equipment": {e["slot"]: e["item"]["name"] for e in ov.get("equipment") or []
                       if not e["slot"].startswith(("Flask", "Charm"))},
         "gems": gems,
+        "gemQuality": quality,
+        # quality and weapon damage per slot: they change without the item name changing
+        "itemQuality": {slot: it.get("quality") for slot, it in items.items() if it.get("quality") is not None},
+        "weaponDps": {slot: {"physical": it.get("physicalDps"), "total": it.get("totalDps")}
+                      for slot, it in items.items() if it.get("physicalDps") is not None or it.get("totalDps") is not None},
     }
 
 
@@ -48,6 +56,25 @@ def diff(a: dict, b: dict) -> list[dict]:
     def moved(x, y):  # differences below 0.5 are rounding, not a change
         return x is not None and y is not None and abs(y - x) >= 0.5
 
+    # Quality and weapon damage: only compared when both snapshots have them (older ones do not)
+    if "gemQuality" in a and "gemQuality" in b:
+        for name in sorted(set(a["gemQuality"]) & set(b["gemQuality"])):
+            x, y = a["gemQuality"][name], b["gemQuality"][name]
+            if x != y:
+                out.append({"kind": "gemQuality", "name": name, "from": x, "to": y})
+    if "itemQuality" in a and "itemQuality" in b:
+        for slot in sorted(set(a["itemQuality"]) & set(b["itemQuality"])):
+            x, y = a["itemQuality"][slot], b["itemQuality"][slot]
+            if x != y and a.get("equipment", {}).get(slot) == b.get("equipment", {}).get(slot):
+                out.append({"kind": "itemQuality", "slot": slot, "from": x, "to": y})
+    if "weaponDps" in a and "weaponDps" in b:
+        for slot in sorted(set(a["weaponDps"]) & set(b["weaponDps"])):
+            if a.get("equipment", {}).get(slot) != b.get("equipment", {}).get(slot):
+                continue  # a new weapon is reported as an item change
+            x, y = a["weaponDps"][slot].get("physical"), b["weaponDps"][slot].get("physical")
+            if moved(x, y):
+                out.append({"kind": "weaponDps", "slot": slot, "from": x, "to": y})
+
     if moved(a.get("dps"), b.get("dps")):
         out.append({"kind": "stat", "key": "dps", "skill": b.get("mainSkill"), "from": a.get("dps"), "to": b.get("dps")})
     for k in STATS:
@@ -73,7 +100,16 @@ def record(folder: str, ov: dict, build_mtime: float) -> bool:
     snap = snapshot(ov)
     last = entries[-1] if entries else None
     if last and last.get("buildTime", 0) >= build_mtime:
-        return False
+        # Same build as the last snapshot: fill in fields that older versions did not record yet
+        # (quality, weapon damage), so the next change can be compared on them
+        missing = [k for k in ("gemQuality", "itemQuality", "weaponDps") if k not in last["snapshot"]]
+        if not missing:
+            return False
+        for k in missing:
+            last["snapshot"][k] = snap[k]
+        with open(os.path.join(folder, HISTORY), "w", encoding="utf-8") as f:
+            json.dump(entries[-KEEP:], f, ensure_ascii=False, indent=1)
+        return True
     changes = diff(last["snapshot"], snap) if last else []
     if last and not changes:
         last["buildTime"] = build_mtime  # same build, newer file: just remember it

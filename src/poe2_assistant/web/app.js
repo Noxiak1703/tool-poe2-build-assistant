@@ -195,6 +195,9 @@ function historyChip(c) {
   if (c.kind === "item") return [`${t(c.slot)}: ${c.to || t("(empty)")}`, ""];
   if (c.kind === "gem") return [c.from == null ? t("{gem} new", { gem: c.name }) : c.to == null ? t("{gem} removed", { gem: c.name })
     : `${c.name} ${c.from} → ${c.to}`, c.to == null ? "neg" : "pos"];
+  if (c.kind === "gemQuality") return [t("{gem} quality {a} → {b} %", { gem: c.name, a: c.from, b: c.to }), sg(c.to - c.from)];
+  if (c.kind === "itemQuality") return [t("{slot} quality {a} → {b} %", { slot: t(c.slot), a: c.from, b: c.to }), sg(c.to - c.from)];
+  if (c.kind === "weaponDps") return [t("{slot} physical DPS {a} → {b}", { slot: t(c.slot), a: fmt(c.from, 1), b: fmt(c.to, 1) }), sg(c.to - c.from)];
   if (c.kind === "stat") {
     const d = (c.to ?? 0) - (c.from ?? 0);
     const name = c.key === "dps" ? `${c.skill || "DPS"} DPS` : statName(c.key);
