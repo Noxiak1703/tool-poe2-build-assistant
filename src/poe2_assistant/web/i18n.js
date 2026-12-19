@@ -95,7 +95,11 @@ const TRANSLATIONS = {
     "Where should I put my next 3 passive points?": "Wohin mit meinen nächsten 3 Passivpunkten?",
     "Which support gems should I change?": "Welche Support-Gems sollte ich ändern?",
     "What are my weak spots?": "Was sind meine Schwachstellen?", "Show my upgrade plan.": "Zeig meinen Upgrade-Plan.",
-    "Thinking…": "Denkt nach …", "{model} · answers in {lang}": "{model} · antwortet auf {lang}",
+    "Thinking…": "Denkt nach …",
+    "Calculating in PoB: {tool}": "Rechnet in PoB: {tool}", "Item detected": "Item erkannt",
+    "build overview": "Build-Übersicht", "item comparison": "Item-Vergleich", "passive suggestions": "Passiv-Vorschläge",
+    "passive node": "Passivknoten", "support gems": "Support-Gems", "weak spots": "Schwachstellen",
+    "upgrade plan": "Upgrade-Plan", "plan entry": "Plan-Eintrag", "{model} · answers in {lang}": "{model} · antwortet auf {lang}",
     // Tree
     "Passive tree": "Passivbaum", "Suggestions": "Vorschläge", "Damage": "Schaden", "Off": "Aus",
     "up to {n} points": "bis {n} Punkte", "Points per suggestion": "Punkte pro Vorschlag",

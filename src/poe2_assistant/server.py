@@ -175,6 +175,8 @@ def make_handler(app: App):
                     return json.loads(tb.run("show_plan", {}))
                 if what == "chat":
                     return {"messages": [m for m in c.assistant.messages if m["role"] in ("user", "assistant") and m.get("content")]}
+                if what == "chat/status":  # progress while an answer is being worked out
+                    return {"busy": c.chat_lock.locked(), "steps": list(c.chat_log)}
             if method == "POST":
                 body = self._body()
                 if what == "compare":

@@ -138,8 +138,8 @@ function renderOverview() {
     `</div></section>` +
     `<section class="panel"><h2>${t("Resistances")}</h2>${["Fire", "Cold", "Lightning", "Chaos"].map(resRow).join("")}` +
       `<h2 style="margin-top:14px">${t("Attributes")}</h2><div class="kvs">${attr}</div></section>` +
-    `<section class="panel"><h2>${t("Worth a look")}</h2><div class="facts">${facts.map(([t, x]) =>
-      `<div class="fact"><span class="dot ${t}"></span><span>${esc(x)}</span></div>`).join("")}</div></section>` +
+    `<section class="panel"><h2>${t("Worth a look")}</h2><div class="facts">${facts.map(([tone, x]) =>
+      `<div class="fact"><span class="dot ${tone}"></span><span>${esc(x)}</span></div>`).join("")}</div></section>` +
     `<section class="panel"><h2>${t("Equipment")}</h2><table class="t"><tr><th>${t("Slot")}</th><th>${t("Item")}</th><th class="v">${t("Base lvl")}</th></tr>` +
       // Base level only where the base sets damage or defences; for jewellery and belts the implicit matters
       eq.map((e) => `<tr><td class="muted">${esc(t(e.slot))}</td><td>${esc(e.item.name)}</td>` +
@@ -344,18 +344,49 @@ async function loadChat() {
     r.messages.forEach((m) => chatMsg(m.role, m.content));
   } catch { chatHint(); }
 }
+// Readable progress line from a server log line such as "(PoB: compare_item {...})"
+function stepText(line) {
+  const m = /^\(PoB: (\w+)/.exec(line || "");
+  if (m) return t("Calculating in PoB: {tool}", { tool: t(TOOL_NAMES[m[1]] || m[1]) });
+  if (/item \d+ detected/.test(line || "")) return t("Item detected");
+  return "";
+}
+const TOOL_NAMES = {
+  build_overview: "build overview", compare_item: "item comparison", suggest_passives: "passive suggestions",
+  evaluate_passive: "passive node", gem_options: "support gems", find_weak_spots: "weak spots",
+  show_plan: "upgrade plan", add_plan_entry: "plan entry", update_plan_entry: "plan entry", remove_plan_entry: "plan entry",
+};
+
 async function sendChat() {
-  const t = $("chatText"), text = t.value.trim();
+  const input = $("chatText"), text = input.value.trim();
   if (!text || S.chatBusy) return;
-  S.chatBusy = true; $("chatSend").disabled = true; t.value = "";
+  S.chatBusy = true; $("chatSend").disabled = true; input.value = "";
   chatMsg("user", text);
-  const wait = chatMsg("assistant", t("Thinking…")); wait.classList.add("muted");
+  // Visible "thinking" bubble: animated dots, elapsed seconds and the step the assistant is on
+  const wait = document.createElement("div");
+  wait.className = "m assistant thinking"; wait.setAttribute("role", "status");
+  wait.innerHTML = `<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tl"></span>`;
+  $("chatLog").appendChild(wait); scrollChat();
+  const started = Date.now();
+  const label = (step) => {
+    wait.querySelector(".tl").textContent = `${step || t("Thinking…")} · ${fmt((Date.now() - started) / 1000, 0)} s`;
+  };
+  let step = ""; label(step);
+  const tick = setInterval(async () => {
+    try {
+      const st = await call(api("chat/status"));
+      const s = stepText((st.steps || []).slice(-1)[0]);
+      if (s) step = s;
+    } catch {}
+    label(step);
+  }, 1000);
   setBusy("The assistant is answering", true);
   try {
     const r = await call(api("chat"), { message: text });
     wait.remove(); chatMsg("assistant", r.answer, [...(r.steps || []), `${fmt(r.seconds, 0)} s`]);
     if (r.steps?.some((s) => /plan_entry/.test(s))) loadPlan();
-  } catch (e) { wait.textContent = e.message; wait.classList.remove("muted"); wait.classList.add("err"); }
+  } catch (e) { wait.className = "m assistant err"; wait.textContent = e.message; }
+  clearInterval(tick);
   S.chatBusy = false; $("chatSend").disabled = false; setBusy("The assistant is answering", false);
 }
 $("chatForm").onsubmit = (e) => { e.preventDefault(); sendChat(); };
