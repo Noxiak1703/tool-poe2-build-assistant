@@ -45,6 +45,18 @@ class ExtractItems(unittest.TestCase):
     def test_no_item(self):
         self.assertEqual(extract_items("How is my build?"), ("How is my build?", []))
 
+    def test_trade_site_text(self):
+        trade = ("Corruption Song\nCinquedea\nDagger\nPhysical Damage: 60-137\nCritical Hit Chance: 15.00%\n"
+                 "Item Level: 64\nRequires: Level 61, 69 Dex, 49 Int\n76% increased Physical Damage\n"
+                 "Leeches 5.08% of Physical Damage as Mana")
+        question, items = extract_items("Worth it?\n\n" + trade)
+        self.assertEqual(question, "Worth it?")
+        self.assertEqual(len(items), 1)
+        lines = items[0].splitlines()
+        self.assertEqual(lines[:4], ["Item Class: Dagger", "Rarity: Rare", "Corruption Song", "Cinquedea"])
+        self.assertIn("Leeches 5.08% of Physical Damage as Mana", lines)
+        self.assertEqual(lines[lines.index("Requires: Level 61, 69 Dex, 49 Int") + 1], "--------")
+
 
 def _stats(**kw):
     s = {"Life": 1000, "Str": 50, "Dex": 80, "Int": 40, "ReqStr": 0, "ReqDex": 60, "ReqInt": 0,

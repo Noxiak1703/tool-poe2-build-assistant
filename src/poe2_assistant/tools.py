@@ -217,6 +217,18 @@ def condense_overview(r: dict) -> dict:
     return out
 
 
+def best_only(out: dict) -> dict:
+    """Keeps all details only for the best slot; the others become one line each.
+
+    The model otherwise often quotes a worse slot (e.g. Weapon 1 because it sounds like the main weapon).
+    """
+    opts = out.get("options") or []
+    if len(opts) > 1:
+        out["options"] = opts[:1]
+        out["other_slots_worse"] = [f"{o['slot']}: {o.get('main_skill_damage_summary')}" for o in opts[1:]]
+    return out
+
+
 def condense_jewel(r: dict) -> dict:
     if "error" in r:
         return r
@@ -293,6 +305,10 @@ def condense_comparison(r: dict) -> dict:
         })
     # Best option first (by main skill damage)
     out["options"].sort(key=lambda o: -(o.get("main_skill_damage_percent") or 0))
+    if len(out["options"]) > 1:
+        best = out["options"][0]
+        out["best_slot"] = (f"{best['slot']}: {best.get('main_skill_damage_summary')}. Recommend this slot; "
+                            "the other options are worse.")
     return out
 
 
@@ -485,6 +501,18 @@ class Toolbox:
         e = p.remove(int(args.get("id", 0)))
         return json.dumps({"removed": e, "plan": self._plan_view()}, ensure_ascii=False)
 
+    # The user's current question, set by the assistant. Models sometimes pick a slot on their own;
+    # a slot only counts when the user named it, otherwise every fitting slot is compared.
+    question = ""
+
+    def named_slot(self, args: dict) -> str:
+        slot = str(args.get("slot") or "").strip()
+        q = self.question.lower()
+        if slot and (slot.lower() in q or slot.lower().replace("weapon ", "waffe ") in q
+                     or (slot.isdigit() and slot in q)):
+            return slot
+        return "auto"
+
     def run(self, name: str, args: dict) -> str:
         try:
             if name == "build_overview":
@@ -500,14 +528,14 @@ class Toolbox:
                 if mods:
                     # A jewel described by its modifiers: compare a test jewel with exactly these lines
                     text = "Item Class: Jewels\nRarity: Rare\nTest Jewel\nEmerald\n--------\nItem Level: 80\n--------\n" + "\n".join(mods)
-                    r = pob.compare_item(self.pob_path, self.build_xml, text, args.get("slot") or "auto", config=self.config)
+                    r = pob.compare_item(self.pob_path, self.build_xml, text, self.named_slot(args), config=self.config)
                     return json.dumps({**condense_comparison(r), "test_jewel_from_mods": mods}, ensure_ascii=False)
                 nr = int(args.get("item_nr") or 0)
                 if not 1 <= nr <= len(self.items):
                     return json.dumps({"error": "No item was pasted. Ask the player to hover the item in game, press Ctrl+C and "
                                                 "paste it into this chat. A jewel can also be described by its modifiers (jewel_mods)."})
-                r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], args.get("slot") or "auto", config=self.config)
-                return json.dumps(condense_comparison(r), ensure_ascii=False)
+                r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], self.named_slot(args), config=self.config)
+                return json.dumps(best_only(condense_comparison(r)), ensure_ascii=False)
             if name == "suggest_passives":
                 max_points = min(max(int(args.get("max_points") or 4), 1), 8)  # larger values get slow
                 r = pob.suggest_passives(self.pob_path, self.build_xml, max_points, config=self.config)

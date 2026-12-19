@@ -25,7 +25,7 @@ Rules:
 - Whether the attributes are still enough after the swap is in "all_attribute_requirements_met". If it is true, a lower attribute is not a problem.
 - Which resistances are below their maximum is in "resistances_below_max_after". Only that list counts; do not estimate this yourself.
 - Quote main skill damage from "main_skill_damage_summary" (item comparison) or "main_damage_skill_dps" (build overview) exactly as given.
-- If several slots are compared, recommend the slot with the largest gain (options are sorted by it) and mention the others only briefly.
+- If several slots are compared, quote "best_slot" and recommend that slot; mention the others only briefly. Weapon 1 and Weapon 2 are equal choices for dual wielding.
 - You do not buy or sell anything and do not message traders. At most you can describe what to look for when searching.
 
 For an item comparison: give the verdict first (worth it / not worth it / depends), then the most important changes to main skill damage, life/EHP and resistances."""
@@ -54,7 +54,42 @@ def extract_items(text: str) -> tuple[str, list[str]]:
             rest.append(line)
     if cur:
         items.append("\n".join(cur))
-    return "\n".join(rest).strip(), items
+    # Item texts copied from the trade site have no "Rarity:" line: find them by their "Item Level:" line
+    question = []
+    for block in "\n".join(rest).split("\n\n"):
+        item = from_trade_site(block)
+        if item:
+            items.append(item)
+        else:
+            question.append(block)
+    return "\n\n".join(question).strip(), items
+
+
+def from_trade_site(block: str) -> str | None:
+    """Converts an item copied from the PoE2 trade site into the in-game text that PoB reads.
+
+    The trade site gives the name lines and the item class first (e.g. "Corruption Song",
+    "Cinquedea", "Dagger"), then "Key: value" lines and the modifiers, without "Rarity:" and
+    without separator lines. Three name lines are a rare or unique item (name, base, class),
+    two a normal or magic one. Returns None if the block does not look like such an item.
+    """
+    lines = [x.strip() for x in block.strip().splitlines() if x.strip()]
+    if not any(x.startswith("Item Level:") for x in lines):
+        return None
+    head = 0
+    while head < len(lines) and ":" not in lines[head]:
+        head += 1
+    if head == 3:
+        rarity, names = "Rare", lines[:2]
+    elif head == 2:
+        rarity, names = "Magic", lines[:1]
+    else:
+        return None
+    props, mods = [], []
+    for x in lines[head:]:
+        (props if ":" in x and not mods and x.split(":", 1)[0][:1].isalpha() else mods).append(x)
+    return "\n".join([f"Item Class: {lines[head - 1]}", f"Rarity: {rarity}", *names, "--------", *props,
+                      "--------", *mods])
 
 
 class Assistant:
@@ -82,6 +117,7 @@ class Assistant:
 
     def ask(self, text: str) -> str:
         question, items = extract_items(text)
+        self.toolbox.question = question
         parts = []
         for it in items:
             nr = self.toolbox.add_item(it)
