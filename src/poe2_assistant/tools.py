@@ -21,6 +21,23 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "craft_mods",
+            "description": "Item crafting: which modifiers on a base type gain the most for this build (damage and defence), "
+                           "with tier and required item level. Use for questions about crafting, essences or which mods "
+                           "to aim for. Give a slot to use the base of the worn item there, or a base type.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "slot": {"type": "string", "description": "Gear slot, e.g. 'Helmet', 'Ring 1', 'Weapon 2'"},
+                    "base": {"type": "string", "description": "Base type in English, e.g. 'Cinquedea' (optional)"},
+                    "item_level": {"type": "integer", "description": "Item level of the base (default 82)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "compare_item",
             "description": "Equips an item the user pasted in Path of Building as a trial and returns how damage, life, "
                            "EHP, resistances and attributes change compared to the current item. "
@@ -215,6 +232,33 @@ def condense_overview(r: dict) -> dict:
     if main != r.get("mainSkill"):
         out["skill_selected_in_pob_deals_no_damage"] = r.get("mainSkill")
     return out
+
+
+def condense_craft(mods: dict, r: dict) -> dict:
+    """The modifiers worth crafting on a base: best tier at the item level, by damage and by defence."""
+    if "error" in r:
+        return r
+    groups = {g["key"]: g for g in mods["groups"]}
+
+    def line(x):
+        g = groups[x["key"]]
+        t = next(t for t in g["tiers"] if t["id"] == x["id"])
+        d = x["delta"]
+        res = {k.removesuffix("Resist"): v for k, v in d.items() if k in ("FireResist", "ColdResist", "LightningResist", "ChaosResist")}
+        return {"modifier": " / ".join(t["lines"]), "type": g["type"], "source": g["source"] + (f" ({t['essence']})" if t.get("essence") else ""),
+                "tier": t["tier"], "needs_item_level": t["level"],
+                "main_skill_damage_percent": x["dpsPercent"], "ehp_percent": x["ehpPercent"],
+                **({"life": d["Life"]} if "Life" in d else {}), **({"resistances": res} if res else {})}
+    rk = r.get("ranking") or []
+    dmg = sorted((x for x in rk if x["dpsPercent"] > 0), key=lambda x: -x["dpsPercent"])[:8]
+    dfn = sorted((x for x in rk if x["ehpPercent"] > 0 or "Life" in x["delta"]), key=lambda x: -x["ehpPercent"])[:6]
+    return {
+        "base": r["base"], "item_level": r["ilvl"], "slot": r["slot"], "main_skill": r.get("mainSkill"),
+        "best_for_damage": [line(x) for x in dmg],
+        "best_for_defence": [line(x) for x in dfn],
+        "note": "Each modifier's gain is measured alone on an otherwise empty item of this base, with the highest roll. "
+                "Max. 3 prefixes and 3 suffixes. PoB has no roll chances: say what to aim for, not how likely it is.",
+    }
 
 
 def best_only(out: dict) -> dict:
@@ -536,6 +580,17 @@ class Toolbox:
                                                 "paste it into this chat. A jewel can also be described by its modifiers (jewel_mods)."})
                 r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], self.named_slot(args), config=self.config)
                 return json.dumps(best_only(condense_comparison(r)), ensure_ascii=False)
+            if name == "craft_mods":
+                a = {"base": str(args.get("base") or ""), "slot": str(args.get("slot") or "auto"),
+                     "ilvl": int(args.get("item_level") or 82), "mods": [], "rank": True}
+                if not a["base"] and a["slot"] == "auto":
+                    return json.dumps({"error": "Name a base type or a slot (e.g. 'Ring 1', 'Weapon 2', 'Helmet')."})
+                mods = pob.craft(self.pob_path, self.build_xml, "mods", a, config=self.config)
+                if "error" in mods:
+                    return json.dumps(mods)
+                a["base"] = mods["base"]
+                r = pob.craft(self.pob_path, self.build_xml, "evaluate", a, config=self.config)
+                return json.dumps(condense_craft(mods, r), ensure_ascii=False)
             if name == "suggest_passives":
                 max_points = min(max(int(args.get("max_points") or 4), 1), 8)  # larger values get slow
                 r = pob.suggest_passives(self.pob_path, self.build_xml, max_points, config=self.config)

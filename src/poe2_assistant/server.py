@@ -164,6 +164,8 @@ def make_handler(app: App):
                     ov = c.cached("overview", tb.overview)
                     history.record(c.folder, ov, c.mtime)  # snapshot when the build file has changed
                     return {**ov, "weak_spots": weak_spots(ov)} if "error" not in ov else ov
+                if what == "craft/bases":
+                    return c.cached("craft/bases", lambda: pob.craft(c.cfg.pob_path, c.xml, "bases", config=tb.config))  # cached() locks
                 if what == "tree":
                     return c.cached("tree", lambda: pob.tree(c.cfg.pob_path, c.xml, config=tb.config))
                 if what == "passives":
@@ -199,6 +201,13 @@ def make_handler(app: App):
                         r = pob.compare_item(c.cfg.pob_path, c.xml, text, str(body.get("slot") or "auto"), config=tb.config)
                     # Jewels: the UI shows the sockets itself, so it gets the structured result
                     return r if r.get("kind") == "jewel" else condense_comparison(r)
+                if what in ("craft/mods", "craft/evaluate"):
+                    args = {k: body.get(k) for k in ("base", "ilvl", "slot", "mods", "roll", "rank")}
+                    if what == "craft/mods":
+                        key = f"craft/mods|{args['base']}|{args['ilvl']}"
+                        return c.cached(key, lambda: pob.craft(c.cfg.pob_path, c.xml, "mods", args, config=tb.config))  # cached() locks
+                    with c.lock:
+                        return pob.craft(c.cfg.pob_path, c.xml, "evaluate", args, config=tb.config)
                 if what == "plan":
                     op = body.pop("op", "")
                     if op not in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):

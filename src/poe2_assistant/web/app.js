@@ -41,7 +41,7 @@ const S = {
   sug: null, sel: null, nodeEval: {}, gems: null, gemsBusy: false, cmp: null, cmpBusy: false,
   plan: null, chatBusy: false, busy: new Set(),
 };
-const VIEWS = ["overview", "tree", "items", "gems", "plan", "quests", "chat"];
+const VIEWS = ["overview", "tree", "items", "craft", "gems", "plan", "quests", "chat"];
 const api = (what) => `/api/c/${encodeURIComponent(S.char)}/${what}`;
 
 function setBusy(key, on) { on ? S.busy.add(key) : S.busy.delete(key); renderStatus(); }
@@ -111,12 +111,13 @@ function show(v) {
   if (v === "tree") { loadTree(); queueDraw(); }
   if (v === "plan") loadPlan();
   if (v === "quests") loadQuests();
+  if (v === "craft") loadCraft();
   if (v === "chat") scrollChat();
   renderView();
 }
 function renderView() {
   if (!S.char) return;
-  ({ overview: renderOverview, tree: renderInspector, items: renderItems, gems: renderGems, plan: renderPlan, quests: renderQuests }[S.view] || (() => {}))();
+  ({ overview: renderOverview, tree: renderInspector, items: renderItems, gems: renderGems, plan: renderPlan, quests: renderQuests, craft: renderCraft }[S.view] || (() => {}))();
 }
 document.querySelectorAll(".nav button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
 matchMedia("(min-width: 1180px)").addEventListener("change", () => { if (S.view === "chat") show("overview"); });
@@ -428,6 +429,165 @@ function renderQuests() {
     const v = inp.type === "checkbox" ? inp.checked : inp.dataset.var === "resistancePenalty" ? Number(inp.value) : inp.value;
     saveQuest({ [inp.dataset.var]: v });
   }));
+}
+
+/* ---------- Crafting: build an item from PoB's modifier data, see what each modifier is worth ---------- */
+const CRAFT_SORTS = [
+  ["DPS", "Main skill damage"], ["TotalEHP", "EHP"], ["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana", "Mana"],
+  ["Spirit", "Spirit"], ["FireResist", "Fire"], ["ColdResist", "Cold"], ["LightningResist", "Lightning"], ["ChaosResist", "Chaos"],
+  ["Evasion", "Evasion"], ["Armour", "Armour"], ["Str", "Strength"], ["Dex", "Dexterity"], ["Int", "Intelligence"], ["MovementSpeed", "Move speed"],
+];
+const CR = { bases: null, type: "", base: "", ilvl: 82, roll: 1, mods: [], data: null, ev: null, busy: false, sort: "DPS", src: "all", q: "", seq: 0 };
+
+async function loadCraft() {
+  if (!S.char) return;
+  if (!CR.bases) {
+    try { CR.bases = (await call(api("craft/bases"))).bases; } catch (e) { CR.bases = []; CR.error = e.message; }
+    if (!CR.type && CR.bases.length) { CR.type = "Dagger"; pickCraftBase(); return; }
+  }
+  renderCraft();
+}
+// Highest base of the chosen class that the character can use now (falls back to the first one)
+function pickCraftBase() {
+  const list = CR.bases.filter((b) => b.type === CR.type);
+  const lvl = S.ov?.level || 100;
+  const ok = list.filter((b) => b.level <= lvl);
+  CR.base = (ok.length ? ok[ok.length - 1] : list[0])?.name || "";
+  CR.mods = []; CR.data = null; CR.ev = null;
+  craftLoad();
+}
+async function craftLoad() {
+  if (!CR.base) return renderCraft();
+  CR.busy = true; renderCraft();
+  try { CR.data = await call(api("craft/mods"), { base: CR.base, ilvl: CR.ilvl }); } catch (e) { CR.data = { error: e.message }; }
+  // Keep only modifiers that still exist at this item level
+  const ids = new Set((CR.data.groups || []).flatMap((g) => g.tiers.filter((x) => x.level <= CR.ilvl).map((x) => x.id)));
+  CR.mods = CR.mods.filter((id) => ids.has(id));
+  craftEval();
+}
+async function craftEval() {
+  if (!CR.data || CR.data.error) { CR.busy = false; return renderCraft(); }
+  const seq = ++CR.seq;
+  CR.busy = true; renderCraft(); setBusy("Calculating the crafted item", true);
+  try {
+    const r = await call(api("craft/evaluate"), { base: CR.base, ilvl: CR.ilvl, mods: CR.mods, roll: CR.roll, rank: true });
+    if (seq === CR.seq) CR.ev = r;
+  } catch (e) { if (seq === CR.seq) CR.ev = { error: e.message }; }
+  setBusy("Calculating the crafted item", false);
+  if (seq === CR.seq) { CR.busy = false; renderCraft(); }
+}
+function craftTier(id) {
+  for (const g of CR.data?.groups || []) { const x = g.tiers.find((y) => y.id === id); if (x) return { g, x }; }
+  return null;
+}
+function craftGain(r) {
+  if (!r) return null;
+  if (CR.sort === "DPS") return r.dpsPercent;
+  if (CR.sort === "TotalEHP") return r.ehpPercent;
+  return r.delta[CR.sort] ?? 0;
+}
+function craftGainText(v) {
+  if (v == null) return "";
+  return CR.sort === "DPS" || CR.sort === "TotalEHP" || CR.sort === "MovementSpeed" ? pct(v) : (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v), Math.abs(v) < 10 ? 1 : 0);
+}
+
+function renderCraft() {
+  const el = $("view-craft");
+  if (!CR.bases) { el.innerHTML = `<div class="msg">${t("Loading…")}</div>`; return; }
+  if (CR.error) { el.innerHTML = `<div class="msg err">${esc(CR.error)}</div>`; return; }
+  const types = [...new Set(CR.bases.map((b) => b.type))].sort((a, b) => t(a).localeCompare(t(b)));
+  const bases = CR.bases.filter((b) => b.type === CR.type);
+  const d = CR.data, ev = CR.ev && !CR.ev.error ? CR.ev : null;
+  const used = new Set(CR.mods.map((id) => craftTier(id)?.g.key));
+  const count = (type) => CR.mods.filter((id) => craftTier(id)?.g.type === type).length;
+  const rank = new Map((ev?.ranking || []).map((r) => [r.key, r]));
+
+  // Chosen modifiers, 3 prefixes and 3 suffixes, each with its tier
+  const slotRows = (type) => {
+    const ids = CR.mods.filter((id) => craftTier(id)?.g.type === type);
+    let h = "";
+    for (let i = 0; i < 3; i++) {
+      const id = ids[i];
+      if (!id) { h += `<div class="cm empty">${t("Free {type}", { type: t(type) })}</div>`; continue; }
+      const { g, x } = craftTier(id);
+      const tiers = g.tiers.filter((y) => y.level <= CR.ilvl);
+      h += `<div class="cm"><div class="ml">${x.lines.map(esc).join("<br>")}<span class="src ${g.source}">${t(g.source)}${x.essence ? " · " + esc(x.essence) : ""}</span></div>` +
+        `<select data-tier="${esc(id)}" aria-label="${t("Tier")}">${tiers.map((y) => `<option value="${esc(y.id)}" ${y.id === id ? "selected" : ""}>T${y.tier} · ${t("Lv")} ${y.level}</option>`).join("")}</select>` +
+        `<button class="btn icon small" data-del="${esc(id)}" aria-label="${t("Remove")}" title="${t("Remove")}">×</button></div>`;
+    }
+    return h;
+  };
+
+  // Comparison with the worn item
+  let cmp = "";
+  if (ev) {
+    const a = ev.equipped, b = ev.crafted || {};
+    const row = (label, k, dd = 0, isPct = false) => {
+      const diff = (b[k] ?? 0) - (a[k] ?? 0);
+      return `<tr><td>${t(label)}</td><td class="v">${fmt(a[k], dd)}${isPct ? " %" : ""}</td><td class="v">${fmt(b[k], dd)}${isPct ? " %" : ""}</td><td class="v ${sign(Math.round(diff * 10))}">${Math.abs(diff) < 0.05 ? "" : (diff > 0 ? "+" : "−") + fmt(Math.abs(diff), dd)}</td></tr>`;
+    };
+    const dps = a.DPS ? (b.DPS / a.DPS - 1) * 100 : 0;
+    const req = ev.requirements || {};
+    const missing = ["str", "dex", "int"].filter((k) => (req[k] || 0) > (S.ov?.stats?.[k[0].toUpperCase() + k.slice(1)] ?? 999));
+    cmp = `<div class="facts"><div class="fact"><span class="dot ${dps >= 0 ? "ok" : "warn"}"></span>${esc(t("{skill}: {pct} compared with your {slot}", { skill: ev.mainSkill || "DPS", pct: pct(dps), slot: t(ev.slot) }))}</div>` +
+      (missing.length ? `<div class="fact"><span class="dot warn"></span>${t("Attribute requirements not met: {list}", { list: missing.map((k) => `${k.toUpperCase()} ${req[k]}`).join(", ") })}</div>` : "") +
+      (ev.unsupportedLines?.length ? `<div class="fact"><span class="dot warn"></span>${esc(t("Not calculated by PoB: {list}", { list: ev.unsupportedLines.join("; ") }))}</div>` : "") + `</div>` +
+      `<table class="t" style="margin-top:10px"><tr><th></th><th class="v">${t("Worn")}</th><th class="v">${t("Crafted")}</th><th class="v">${t("Change")}</th></tr>` +
+      row("Main skill DPS", "DPS") + row("EHP", "TotalEHP") + row("Life", "Life") + row("Energy shield", "EnergyShield") + row("Mana", "Mana") +
+      row("Fire", "FireResist", 0, true) + row("Cold", "ColdResist", 0, true) + row("Lightning", "LightningResist", 0, true) + row("Chaos", "ChaosResist", 0, true) +
+      row("Evasion", "Evasion") + row("Armour", "Armour") + row("Spirit", "Spirit") + `</table>` +
+      `<div class="note">${esc(t("Replaces: {item}", { item: typeof ev.replaces === "string" ? t("(empty)") : ev.replaces.name }))}</div>`;
+  } else if (CR.ev?.error) cmp = `<div class="msg err">${esc(CR.ev.error)}</div>`;
+
+  // Modifier list with each modifier's gain (best tier at this item level, added to the item so far)
+  let list = "";
+  if (d && !d.error) {
+    const q = CR.q.trim().toLowerCase();
+    const groups = d.groups.filter((g) => g.best && (CR.src === "all" || g.source === CR.src) &&
+      (!q || g.tiers.some((x) => x.lines.join(" ").toLowerCase().includes(q))));
+    groups.sort((a, b) => (craftGain(rank.get(b.key)) ?? -1e9) - (craftGain(rank.get(a.key)) ?? -1e9) || a.label.localeCompare(b.label));
+    list = groups.map((g) => {
+      const x = g.tiers.find((y) => y.id === g.best);
+      const fits = !used.has(g.key) && count(g.type) < 3;
+      const gain = craftGain(rank.get(g.key));
+      return `<button class="mod-row ${fits ? "" : "off"}" data-add="${esc(g.best)}" ${fits ? "" : "disabled"}>` +
+        `<span class="ml">${x.lines.map(esc).join("<br>")}</span>` +
+        `<span class="meta">${t(g.type)} · <span class="src ${g.source}">${t(g.source)}</span> · T${x.tier}/${g.tiers.length} · ${t("Lv")} ${x.level}</span>` +
+        `<span class="gain ${gain > 0 ? "pos" : gain < 0 ? "neg" : "muted"}">${fits && gain ? craftGainText(gain) : ""}</span></button>`;
+    }).join("") || `<div class="msg">${t("No modifiers found.")}</div>`;
+  } else if (d?.error) list = `<div class="msg err">${esc(d.error)}</div>`;
+
+  el.innerHTML = `<div class="page-head"><h1>${t("Crafting")}</h1><span class="sub">${t("Build an item from PoB's modifier data. Gains are calculated with Path of Building.")}</span></div>` +
+    `<div class="craft"><div class="c-left">` +
+    `<section class="panel c-base"><h2>${t("Base")}</h2><div class="form">` +
+      `<label>${t("Item class")}<select id="crType">${types.map((x) => `<option value="${esc(x)}" ${x === CR.type ? "selected" : ""}>${esc(t(x))}</option>`).join("")}</select></label>` +
+      `<label>${t("Base type")}<select id="crBase">${bases.map((b) => `<option value="${esc(b.name)}" ${b.name === CR.base ? "selected" : ""}>${esc(b.name)} · ${t("Lv")} ${b.level}</option>`).join("")}</select></label>` +
+      `<div class="line"><label>${t("Item level")}<input type="number" id="crIlvl" min="1" max="100" value="${CR.ilvl}" style="width:90px"></label>` +
+      `<label>${t("Rolls")}<select id="crRoll"><option value="1" ${CR.roll === 1 ? "selected" : ""}>${t("Highest")}</option><option value="0.5" ${CR.roll === 0.5 ? "selected" : ""}>${t("Middle")}</option><option value="0" ${CR.roll === 0 ? "selected" : ""}>${t("Lowest")}</option></select></label></div>` +
+      (d?.implicit ? `<div class="note">${t("Implicit")}: ${esc(d.implicit)}</div>` : "") +
+    `</div></section>` +
+    `<section class="panel c-item"><h2>${t("Your item")}<span class="sub">${CR.busy ? `<span class="dot busy"></span>` : ""}${count("Prefix")}/3 ${t("Prefix")} · ${count("Suffix")}/3 ${t("Suffix")}</span></h2>` +
+      `<div class="cm-head">${t("Prefixes")}</div>${slotRows("Prefix")}<div class="cm-head">${t("Suffixes")}</div>${slotRows("Suffix")}` +
+      `<div class="line" style="margin-top:10px"><button class="btn small" id="crCopy" ${ev ? "" : "disabled"}>${t("Copy item text")}</button>` +
+      `<button class="btn small ghost" id="crClear" ${CR.mods.length ? "" : "disabled"}>${t("Clear")}</button></div>${cmp}</section></div>` +
+    `<section class="panel c-mods"><h2>${t("Modifiers")}<span class="sub">${t("Gain of the best tier at this item level")}</span></h2>` +
+      `<div class="line mod-filter"><input type="text" id="crQ" placeholder="${t("Search")}" value="${esc(CR.q)}">` +
+      `<select id="crSrc" aria-label="${t("Source")}">${["all", "natural", "essence", "desecrated"].map((x) => `<option value="${x}" ${x === CR.src ? "selected" : ""}>${t(x === "all" ? "All sources" : x)}</option>`).join("")}</select>` +
+      `<select id="crSort" aria-label="${t("Sort by")}">${CRAFT_SORTS.map(([k, l]) => `<option value="${k}" ${k === CR.sort ? "selected" : ""}>${t("Sort: {by}", { by: t(l) })}</option>`).join("")}</select></div>` +
+      `<div class="mod-list">${list}</div></section></div>`;
+
+  $("crType").onchange = (e) => { CR.type = e.target.value; pickCraftBase(); };
+  $("crBase").onchange = (e) => { CR.base = e.target.value; CR.mods = []; CR.ev = null; craftLoad(); };
+  $("crIlvl").onchange = (e) => { CR.ilvl = Math.max(1, Math.min(100, Number(e.target.value) || 82)); craftLoad(); };
+  $("crRoll").onchange = (e) => { CR.roll = Number(e.target.value); craftEval(); };
+  $("crSrc").onchange = (e) => { CR.src = e.target.value; renderCraft(); };
+  $("crSort").onchange = (e) => { CR.sort = e.target.value; renderCraft(); };
+  $("crQ").oninput = (e) => { CR.q = e.target.value; const p = e.target.selectionStart; renderCraft(); const n = $("crQ"); n.focus(); n.setSelectionRange(p, p); };
+  $("crClear").onclick = () => { CR.mods = []; craftEval(); };
+  $("crCopy").onclick = async () => { try { await navigator.clipboard.writeText(CR.ev.text); showNotice(t("Item text copied")); } catch {} };
+  el.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => { CR.mods.push(b.dataset.add); craftEval(); }));
+  el.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => { CR.mods = CR.mods.filter((x) => x !== b.dataset.del); craftEval(); }));
+  el.querySelectorAll("[data-tier]").forEach((s) => (s.onchange = () => { CR.mods = CR.mods.map((x) => (x === s.dataset.tier ? s.value : x)); craftEval(); }));
 }
 
 /* ---------- Chat ---------- */
@@ -853,6 +1013,8 @@ async function pickChar(name) {
   if (S.view === "tree") loadTree();
   if (S.view === "plan") loadPlan();
   if (S.view === "quests") loadQuests();
+  CR.data = null; CR.ev = null;
+  if (S.view === "craft") CR.bases ? craftLoad() : loadCraft();
 }
 $("charSel").onchange = (e) => pickChar(e.target.value);
 function fillChars(selected) {

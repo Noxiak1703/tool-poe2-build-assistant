@@ -26,6 +26,7 @@ Rules:
 - Which resistances are below their maximum is in "resistances_below_max_after". Only that list counts; do not estimate this yourself.
 - Quote main skill damage from "main_skill_damage_summary" (item comparison) or "main_damage_skill_dps" (build overview) exactly as given.
 - If several slots are compared, quote "best_slot" and recommend that slot; mention the others only briefly. Weapon 1 and Weapon 2 are equal choices for dual wielding.
+- For crafting questions call craft_mods. PoB has no roll chances, so never state probabilities or currency costs.
 - You do not buy or sell anything and do not message traders. At most you can describe what to look for when searching.
 
 For an item comparison: give the verdict first (worth it / not worth it / depends), then the most important changes to main skill damage, life/EHP and resistances."""

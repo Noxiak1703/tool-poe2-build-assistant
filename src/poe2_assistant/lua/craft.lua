@@ -1,0 +1,242 @@
+-- Item crafting with PoB's item data: base types, the modifiers a base can roll (with tiers),
+-- and what a crafted item or each single modifier would change for the build.
+-- Arguments: 1 = path to the build XML, 2 = mode ("bases", "mods", "evaluate"), 3 = file with JSON arguments
+--   mods:     { base = "Cinquedea", ilvl = 82 }
+--   evaluate: { base, ilvl, slot = "auto" | slot name, mods = { modId, ... }, roll = 0..1, rank = true|false }
+-- Modifiers come from three sources: "natural" (normal rolls), "essence" and "desecrated".
+-- Rolls inside a range are set by `roll` (1 = highest value, 0.5 = middle).
+local C = dofile(POBTOOL_DIR .. "/common.lua")
+C.loadBuild(POBTOOL_ARGS[1])
+local mode = POBTOOL_ARGS[2]
+local args = require("dkjson").decode(C.readFile(POBTOOL_ARGS[3])) or {}
+
+-- Item classes that can be crafted with prefixes and suffixes and are worn in a gear slot
+local GEAR = {
+	["Helmet"] = true, ["Body Armour"] = true, ["Gloves"] = true, ["Boots"] = true, ["Belt"] = true,
+	["Amulet"] = true, ["Ring"] = true, ["Shield"] = true, ["Focus"] = true, ["Quiver"] = true,
+	["Buckler"] = true,
+}
+local function craftable(base)
+	if base.hidden then return false end
+	return GEAR[base.type] or base.weapon ~= nil
+end
+
+local function strip(s) return (tostring(s or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")) end
+
+if mode == "bases" then
+	local list = {}
+	for name, same in pairs(data.itemBasesByName) do
+		local base = same[1]  -- several bases can share a name; PoB sorts the default first
+		if craftable(base) then
+			list[#list + 1] = {
+				name = name, type = base.type, subType = base.subType,
+				level = base.req and base.req.level or 1,
+				implicit = base.implicit and strip(base.implicit) or nil,
+				str = base.req and base.req.str or 0, dex = base.req and base.req.dex or 0, int = base.req and base.req.int or 0,
+			}
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.type ~= b.type then return a.type < b.type end
+		if a.level ~= b.level then return a.level < b.level end
+		return a.name < b.name
+	end)
+	C.emit({ bases = list })
+	return
+end
+
+local baseName = tostring(args.base or "")
+-- Without a base: the base of the item worn in the given slot
+if baseName == "" and args.slot and args.slot ~= "auto" then
+	local worn = C.equipped(args.slot)
+	baseName = worn and worn.baseName or ""
+	if baseName == "" then
+		C.emit({ error = "No item is worn in " .. tostring(args.slot) .. "; name a base type." })
+		return
+	end
+end
+local base = data.itemBasesByName[baseName] and data.itemBasesByName[baseName][1]
+if not base or not craftable(base) then
+	C.emit({ error = "Unknown or not craftable base type: " .. baseName })
+	return
+end
+local ilvl = math.max(1, math.min(100, tonumber(args.ilvl) or 82))
+
+-- A blank item of this base, for PoB's own spawn weight check
+local blank = new("Item"):Item("Rarity: RARE\nCrafted Item\n" .. baseName)
+
+-- All modifiers this base can get, as { id = { mod, source } }
+local function modPool()
+	local pool = {}
+	for id, mod in pairs(blank.affixes or {}) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and blank:GetModSpawnWeight(mod) > 0 then
+			pool[id] = { mod = mod, source = "natural" }
+		end
+	end
+	for id, mod in pairs(data.itemMods.Desecrated or {}) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and not pool[id]
+			and blank:GetModSpawnWeight(mod, { breach_desecration = true }) > 0 then
+			pool[id] = { mod = mod, source = "desecrated" }
+		end
+	end
+	-- Essences name the modifier per item class (base.type, or base.subType for shields)
+	for _, ess in pairs(data.essences or {}) do
+		local id = ess.mods and (ess.mods[base.type] or (base.subType and ess.mods[base.subType .. base.type])
+			or (base.subType and ess.mods[base.subType]))
+		local mod = id and (data.itemMods.Item[id] or data.itemMods.Exclusive[id])
+		if mod and (mod.type == "Prefix" or mod.type == "Suffix") then
+			local e = pool[id]
+			if e then
+				e.essence = ess.name
+			else
+				pool[id] = { mod = mod, source = "essence", essence = ess.name }
+			end
+		end
+	end
+	return pool
+end
+local pool = modPool()
+
+local function lines(mod, roll)
+	local out = {}
+	for i, line in ipairs(mod) do
+		out[i] = roll and itemLib.applyRange(line, roll) or line
+	end
+	return out
+end
+
+-- Groups of tiers: same group and type, tiers sorted from highest level (tier 1) down
+local function groups()
+	local byKey, list = {}, {}
+	for id, e in pairs(pool) do
+		local key = e.source .. "|" .. e.mod.type .. "|" .. (e.mod.group or id)
+		local g = byKey[key]
+		if not g then
+			g = { key = key, type = e.mod.type, source = e.source, tiers = {} }
+			byKey[key] = g
+			list[#list + 1] = g
+		end
+		g.tiers[#g.tiers + 1] = { id = id, level = e.mod.level or 1, lines = lines(e.mod), affix = e.mod.affix,
+			essence = e.essence, tags = e.mod.modTags }
+	end
+	for _, g in ipairs(list) do
+		table.sort(g.tiers, function(a, b) return a.level > b.level end)
+		for i, t in ipairs(g.tiers) do t.tier = i end
+		-- Best tier this item level can roll
+		for _, t in ipairs(g.tiers) do
+			if t.level <= ilvl then g.best = t.id break end
+		end
+		g.label = g.tiers[1].lines[1]
+	end
+	table.sort(list, function(a, b) return a.label < b.label end)
+	return list
+end
+
+if mode == "mods" then
+	C.emit({ base = baseName, type = base.type, ilvl = ilvl, implicit = base.implicit and strip(base.implicit) or nil,
+		groups = groups() })
+	return
+end
+
+-- ---------- evaluate: the crafted item against the equipped one, and each modifier's gain ----------
+local roll = tonumber(args.roll) or 1
+local chosen = {}
+for _, id in ipairs(args.mods or {}) do
+	if pool[id] then chosen[#chosen + 1] = id end
+end
+
+local function itemText(ids)
+	local implicits = {}
+	if base.implicit then
+		for line in base.implicit:gmatch("[^\n]+") do implicits[#implicits + 1] = itemLib.applyRange(line, roll) end
+	end
+	local t = { "Rarity: RARE", "Crafted Item", baseName, "Item Level: " .. ilvl, "Implicits: " .. #implicits }
+	for _, l in ipairs(implicits) do t[#t + 1] = l end
+	for _, id in ipairs(ids) do
+		for _, l in ipairs(lines(pool[id].mod, roll)) do t[#t + 1] = l end
+	end
+	return table.concat(t, "\n")
+end
+local function makeItem(ids)
+	local item = new("Item"):Item(itemText(ids))
+	item:NormaliseQuality()
+	item:BuildModList()
+	return item
+end
+
+local item = makeItem(chosen)
+local slots = {}
+if args.slot and args.slot ~= "auto" and build.itemsTab.slots[args.slot] then
+	slots = { args.slot }
+elseif item.type == "Ring" then slots = { "Ring 1", "Ring 2" }
+elseif item.base.weapon and not item.base.tags.twohand then slots = { "Weapon 1", "Weapon 2" }
+elseif item.type == "Shield" or item.type == "Quiver" or item.type == "Focus" or item.type == "Buckler" then slots = { "Weapon 2" }
+else slots = { item:GetPrimarySlot() } end
+local slot = slots[1]
+
+local calc = build.calcsTab:GetMiscCalculator()
+local mainIdx, mainName = C.mainDamageGroup(calc)
+local function measure(it)
+	local ok, o = pcall(calc, { repSlotName = slot, repItem = it, mainSocketGroup = mainIdx })
+	if not ok then return nil end
+	local s = C.stats(o)
+	s.DPS = math.floor((o.CombinedDPS or o.TotalDPS or 0) * 10 + 0.5) / 10
+	return s
+end
+local now = calc({ mainSocketGroup = mainIdx })
+local equippedStats = C.stats(now)
+equippedStats.DPS = math.floor((now.CombinedDPS or now.TotalDPS or 0) * 10 + 0.5) / 10
+local craftedStats = measure(item)
+
+local unsupported = {}
+for _, ml in ipairs(item.explicitModLines or {}) do
+	if ml.extra then unsupported[#unsupported + 1] = ml.line end
+end
+local prefixes, suffixes = 0, 0
+for _, id in ipairs(chosen) do
+	if pool[id].mod.type == "Prefix" then prefixes = prefixes + 1 else suffixes = suffixes + 1 end
+end
+
+local result = {
+	base = baseName, ilvl = ilvl, slot = slot, slots = slots, roll = roll,
+	mainSkill = mainName,
+	text = itemText(chosen),
+	replaces = C.itemSummary(C.equipped(slot)) or "(empty)",
+	requirements = item.requirements and { level = item.requirements.level, str = item.requirements.str,
+		dex = item.requirements.dex, int = item.requirements.int } or nil,
+	equipped = equippedStats, crafted = craftedStats,
+	unsupportedLines = unsupported,
+	prefixes = prefixes, suffixes = suffixes,
+}
+
+-- Gain of adding the best tier of each group that still fits (max. 3 prefixes and 3 suffixes,
+-- one modifier per group), measured against the crafted item so far
+if args.rank and craftedStats then
+	local usedGroup = {}
+	for _, id in ipairs(chosen) do usedGroup[pool[id].mod.group or id] = true end
+	local ranking = {}
+	for _, g in ipairs(groups()) do
+		local free = (g.type == "Prefix" and prefixes < 3) or (g.type == "Suffix" and suffixes < 3)
+		local gid = g.best and (pool[g.best].mod.group or g.best)
+		if g.best and free and not usedGroup[gid] then
+			local ids = {}
+			for i, id in ipairs(chosen) do ids[i] = id end
+			ids[#ids + 1] = g.best
+			local s = measure(makeItem(ids))
+			if s then
+				local d = {}
+				for k, v in pairs(s) do
+					local b = craftedStats[k]
+					if type(v) == "number" and type(b) == "number" and math.abs(v - b) >= 0.05 then
+						d[k] = math.floor((v - b) * 10 + 0.5) / 10
+					end
+				end
+				ranking[#ranking + 1] = { key = g.key, id = g.best, delta = d,
+					dpsPercent = craftedStats.DPS > 0 and math.floor((s.DPS / craftedStats.DPS - 1) * 1000 + 0.5) / 10 or 0,
+					ehpPercent = (craftedStats.TotalEHP or 0) > 0 and math.floor((s.TotalEHP / craftedStats.TotalEHP - 1) * 1000 + 0.5) / 10 or 0 }
+			end
+		end
+	end
+	result.ranking = ranking
+end
+C.emit(result)

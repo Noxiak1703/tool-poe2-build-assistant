@@ -45,6 +45,22 @@ class ExtractItems(unittest.TestCase):
     def test_no_item(self):
         self.assertEqual(extract_items("How is my build?"), ("How is my build?", []))
 
+    def test_condense_craft(self):
+        from poe2_assistant.tools import condense_craft
+        mods = {"groups": [
+            {"key": "natural|Prefix|Phys", "type": "Prefix", "source": "natural",
+             "tiers": [{"id": "Phys8", "tier": 1, "level": 82, "lines": ["(170-179)% increased Physical Damage"]}]},
+            {"key": "natural|Suffix|Res", "type": "Suffix", "source": "natural",
+             "tiers": [{"id": "Res5", "tier": 1, "level": 75, "lines": ["+(41-45)% to Cold Resistance"]}]},
+        ]}
+        r = {"base": "Cinquedea", "ilvl": 82, "slot": "Weapon 1", "mainSkill": "Blade of Night", "ranking": [
+            {"key": "natural|Prefix|Phys", "id": "Phys8", "dpsPercent": 49.2, "ehpPercent": 0, "delta": {"DPS": 1400}},
+            {"key": "natural|Suffix|Res", "id": "Res5", "dpsPercent": 0, "ehpPercent": 8.1, "delta": {"ColdResist": 18}},
+        ]}
+        out = condense_craft(mods, r)
+        self.assertEqual([x["modifier"] for x in out["best_for_damage"]], ["(170-179)% increased Physical Damage"])
+        self.assertEqual(out["best_for_defence"][0]["resistances"], {"Cold": 18})
+
     def test_trade_site_text(self):
         trade = ("Corruption Song\nCinquedea\nDagger\nPhysical Damage: 60-137\nCritical Hit Chance: 15.00%\n"
                  "Item Level: 64\nRequires: Level 61, 69 Dex, 49 Int\n76% increased Physical Damage\n"

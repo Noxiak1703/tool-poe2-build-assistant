@@ -16,6 +16,7 @@ For players who want to make build decisions with real numbers without operating
 - Summarise the build and point out weaknesses
 - Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
 - Quest progress: tick the quest rewards you have and set the current act; every calculation uses them. They are stored per character in `quests.json` and laid over the build's Configuration settings, so a re-import in PoB does not reset them. PoB's quest list after Act 4 does not match PoE2 1.0 yet, so those entries are replaced by the tool's own 1.0 list (`lua/quests_1_0.lua`: Act 5 and endgame boons), applied as a Custom Modifier group.
+- Item crafting: choose a base type and item level, add up to 3 prefixes and 3 suffixes (normal, essence and desecrated modifiers from PoB's data, with tiers) and compare the result with the worn item. The modifier list shows what each modifier would add, sortable by damage, EHP, life, resistances and more. The assistant can name the best modifiers for a slot.
 - Support gems: what each current support of a skill is worth, which supports would add the most, and the best swap for the weakest one
 - Upgrade plan per character: an ordered list of planned upgrades that the assistant keeps for you. Entries can have a measurable target (e.g. cold resistance 75), which is checked against the current build. A weak spot check lists facts for the plan: resistances below maximum, missing attributes, empty slots, weapons and armour with old base types, and the level and attribute limits for trade searches.
 
@@ -97,7 +98,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 poe2-assistant --serve
 ```
 
-Then open http://127.0.0.1:8766. One window for everything: overview, the passive tree (drawn with PoB's own graphics, with the best reachable nodes highlighted), item comparison, support gems, the upgrade plan, and the assistant chat. It adapts to any screen, from a phone to an ultra-wide display such as 2560 × 720.
+Then open http://127.0.0.1:8766. One window for everything: overview, the passive tree (drawn with PoB's own graphics, with the best reachable nodes highlighted), item comparison, crafting, support gems, the upgrade plan, and the assistant chat. It adapts to any screen, from a phone to an ultra-wide display such as 2560 × 720.
 The look follows Apple's 2026 design language: navigation, toolbar, chat and panels float as glass surfaces over the passive tree, which runs edge to edge underneath. With "reduce transparency" turned on in the system settings, the surfaces become solid.
 The interface uses the answer language from `config.toml` (`[assistant] language`); English and German are available. Translations live in `src/poe2_assistant/web/i18n.js`.
 
@@ -150,6 +151,7 @@ poe2-assistant --ask "Summarise my build briefly."
 - Plan targets are "at least" values; a new target that is already reached is rejected, because that is usually a percentage passed as an absolute value.
 - The browser UI has **no login**. It only listens on this PC unless you start it with `--host`.
 - Removing an allocated passive also removes every node that is only connected through it, as in PoB.
+- **Crafting** uses PoB's modifier data, which has no roll weights: the tool shows which modifiers can roll and what they are worth, not how likely they are or what they cost. A modifier's gain is measured on top of the modifiers already chosen, with the roll set under "Rolls" (highest by default). Jewels, flasks and charms cannot be crafted in the tool yet.
 - Item lines that PoB does not understand are listed in the answer and are missing from the calculation.
 
 ## License

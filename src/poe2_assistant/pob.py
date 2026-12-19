@@ -92,5 +92,11 @@ def compare_jewel(pob_path: str, build_xml: str, jewel_text: str, socket: str = 
         pob_path, "jewels.lua", os.path.abspath(build_xml), p, socket, str(max_points), config=config))
 
 
+def craft(pob_path: str, build_xml: str, mode: str, args: dict | None = None, config: str | None = None) -> dict:
+    """Item crafting: mode "bases", "mods" (args: base, ilvl) or "evaluate" (args: base, ilvl, slot, mods, roll, rank)."""
+    return _with_text_file(json.dumps(args or {}), "poe2-craft-", lambda p: run(
+        pob_path, "craft.lua", os.path.abspath(build_xml), mode, p, config=config))
+
+
 def quests(pob_path: str, build_xml: str, config: str | None = None) -> dict:
     return run(pob_path, "quests.lua", os.path.abspath(build_xml), config=config)
