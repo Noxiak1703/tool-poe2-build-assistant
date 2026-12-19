@@ -154,7 +154,7 @@ function renderOverview() {
   facts.push(["", t("Chaos resistance {v} % of {max} %", { v: fmt(s.ChaosResist), max: fmt((s.ChaosResist || 0) + (s.MissingChaosResist || 0)) })]);
   const eq = (o.equipment || []).filter((e) => !/^(Flask|Charm)/.test(e.slot));
   el.innerHTML = `<div class="page-head"><h1>${t("Overview")}</h1><span class="sub">${esc(t(o.class))}${o.ascendancy ? " · " + esc(o.ascendancy) : ""} · ${t("level {n}", { n: o.level })}</span></div>` +
-    `<div class="grid">` +
+    `<div class="grid masonry">` +
     `<section class="panel hero"><div class="skill">${esc(o.main_damage_skill || t("No damage skill"))}</div>` +
       `<div class="value">${fmt(o.main_damage_skill_dps)}<small>DPS</small></div>` +
       `<div class="rows">${skills.filter(([n]) => n !== o.main_damage_skill).map(([n, d]) =>
@@ -228,7 +228,7 @@ function renderItems() {
   if (c.kind === "jewel") { renderJewel(r, c); return; }
   r.innerHTML = `<div class="page-head" style="margin-top:22px"><h1>${esc(c.item?.name)}</h1><span class="sub">${esc(t("compared on {skill}", { skill: c.main_skill }))}</span></div>` +
     (c.lines_not_calculated?.length ? `<div class="warnbox">${esc(t("PoB does not understand these lines, they are missing from the numbers: {lines}", { lines: c.lines_not_calculated.join("; ") }))}</div>` : "") +
-    `<div class="grid">` + c.options.map((o, i) => o.error ? `<section class="panel err">${esc(t(o.slot))}: ${esc(o.error)}</section>` :
+    `<div class="grid same-height">` + c.options.map((o, i) => o.error ? `<section class="panel err">${esc(t(o.slot))}: ${esc(o.error)}</section>` :
       `<section class="panel"><h2>${i === 0 && c.options.length > 1 ? t("Best: ") : ""}${esc(t(o.slot))}<span class="sub">${esc(t("replaces {item}", { item: o.replaces?.name || t(o.replaces) }))}</span></h2>` +
       `<div class="hero"><div class="value ${sign(o.main_skill_damage_percent)}" style="font-size:40px">${pct(o.main_skill_damage_percent)}<small>${esc(c.main_skill)} DPS</small></div></div>` +
       `<div class="facts">` +
@@ -291,7 +291,7 @@ function renderGems() {
   else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>`;
   else if (g) {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
-    html += `<div class="grid">` +
+    html += `<div class="grid masonry">` +
       `<section class="panel"><h2>${t("Current supports")}<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
         (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
       `<section class="panel"><h2>${t("Best swaps")}</h2><div class="rows">` +
@@ -404,7 +404,7 @@ function renderQuests() {
   const acts = [...new Set(q.quests.map((x) => x.act))];
   const optText = (o) => (o === "None" ? t("Not done / nothing chosen") : o.replace(/\s*\n\s*/g, ", "));
   el.innerHTML = `<div class="page-head"><h1>${t("Quests")}</h1><span class="sub">${t("Quest rewards and the act change the numbers everywhere in the tool.")}</span></div>` +
-    `<div class="grid">` +
+    `<div class="grid masonry">` +
     `<section class="panel"><h2>${t("Current act")}</h2>` +
       `<div class="quest pick"><div class="n">${t("Elemental resistance penalty")}</div>` +
       `<select data-var="resistancePenalty">${q.penalty.options.map((o) => `<option value="${o.value}" ${o.value === q.penalty.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>` +

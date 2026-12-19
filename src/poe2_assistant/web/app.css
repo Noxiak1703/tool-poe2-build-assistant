@@ -122,6 +122,11 @@ body[data-v="plan"] #view-plan, body[data-v="quests"] #view-quests { display: bl
 .panel h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; display: flex; align-items: baseline; gap: 10px; }
 .panel h2 .sub { margin-left: auto; }
 .panel.span2 { grid-column: span 2; }
+/* Panels of different heights: columns that fill from the top, so no gaps open under short panels */
+.grid.masonry { display: block; columns: 320px; column-gap: var(--gap); }
+.grid.masonry > .panel { break-inside: avoid; margin-bottom: var(--gap); display: block; width: 100%; }
+/* Options compared side by side get the same height */
+.grid.same-height { align-items: stretch; }
 @media (max-width: 760px) { .panel.span2 { grid-column: auto; } }
 .hero .skill { color: var(--muted); }
 .hero .value { font: 700 56px/1.05 var(--num); font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin: 2px 0 10px; }
