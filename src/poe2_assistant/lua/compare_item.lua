@@ -1,5 +1,5 @@
--- Probeweiser Item-Tausch: Wie ändern sich Werte und Schaden, wenn ein Item ausgerüstet wird?
--- Argumente: 1 = Pfad zur Build-XML, 2 = Datei mit dem Item-Text, 3 = Slot oder "auto"
+-- Trial item swap: how do stats and damage change when an item is equipped?
+-- Arguments: 1 = path to the build XML, 2 = file with the item text, 3 = slot or "auto"
 local C = dofile(POBTOOL_DIR .. "/common.lua")
 C.loadBuild(POBTOOL_ARGS[1])
 
@@ -8,13 +8,13 @@ local wanted = POBTOOL_ARGS[3] or "auto"
 
 local item = new("Item"):Item(raw)
 if not item.base then
-	C.emit({ error = "PoB konnte das Item nicht lesen (Basistyp unbekannt). Bitte den vollständigen Item-Text aus dem Spiel kopieren (Strg+C über dem Item)." })
+	C.emit({ error = "PoB could not read the item (unknown base type). Copy the full item text from the game (Ctrl+C while hovering the item)." })
 	return
 end
 item:NormaliseQuality()
 item:BuildModList()
 
--- Zeilen, die PoB nicht versteht, fließen nicht in die Rechnung ein
+-- Lines PoB does not understand are not part of the calculation
 local unsupported = {}
 for _, listName in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
 	for _, ml in ipairs(item[listName] or {}) do
@@ -35,7 +35,7 @@ end
 
 local slots = candidateSlots()
 if not slots then
-	C.emit({ error = "Unbekannter Slot: " .. tostring(wanted) })
+	C.emit({ error = "Unknown slot: " .. tostring(wanted) })
 	return
 end
 
@@ -58,7 +58,7 @@ for _, slotName in ipairs(slots) do
 	if ok then
 		result.options[#result.options + 1] = {
 			slot = slotName,
-			replaces = C.itemSummary(C.equipped(slotName)) or "(leer)",
+			replaces = C.itemSummary(C.equipped(slotName)) or "(empty)",
 			stats = C.stats(o),
 			dps = C.dpsBySkill(calc, extra),
 		}

@@ -3,19 +3,19 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "poe2-assistent"
+name = "poe2-assistant"
 version = "0.1.0"
-description = "Lokaler KI-Assistent für Path of Exile 2, der Path of Building als Rechenwerkzeug nutzt"
+description = "Local AI assistant for Path of Exile 2 that uses Path of Building as its calculator"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = []
 
 [project.scripts]
-poe2-assistent = "poe2_assistent.__main__:main"
+poe2-assistant = "poe2_assistant.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-poe2_assistent = ["lua/*.lua"]
+poe2_assistant = ["lua/*.lua"]

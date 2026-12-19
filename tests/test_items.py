@@ -1,4 +1,4 @@
-"""Tests ohne PoB und ohne Ollama: Item-Erkennung und Verdichtung der PoB-Ergebnisse.
+"""Tests without PoB and without Ollama: item detection and condensing PoB results.
 
     python -m unittest discover -s tests
 """
@@ -8,10 +8,10 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from poe2_assistent.agent import items_herausloesen  # noqa: E402
-from poe2_assistent.werkzeuge import verdichte_vergleich  # noqa: E402
+from poe2_assistant.agent import extract_items  # noqa: E402
+from poe2_assistant.tools import condense_comparison, condense_overview  # noqa: E402
 
-DOLCH = """Item Class: Daggers
+DAGGER = """Item Class: Daggers
 Rarity: Rare
 Grim Fang
 Expert Dagger
@@ -26,23 +26,23 @@ Sapphire Ring of the Penguin
 +20% to Cold Resistance"""
 
 
-class ItemsHerausloesen(unittest.TestCase):
-    def test_frage_vor_item(self):
-        frage, items = items_herausloesen("Lohnt sich der?\n" + DOLCH)
-        self.assertEqual(frage, "Lohnt sich der?")
-        self.assertEqual(items, [DOLCH])
+class ExtractItems(unittest.TestCase):
+    def test_question_before_item(self):
+        question, items = extract_items("Is this one worth it?\n" + DAGGER)
+        self.assertEqual(question, "Is this one worth it?")
+        self.assertEqual(items, [DAGGER])
 
-    def test_zwei_items_ohne_item_class(self):
-        _, items = items_herausloesen(DOLCH + "\n" + RING)
-        self.assertEqual(items, [DOLCH, RING])
+    def test_two_items_without_item_class(self):
+        _, items = extract_items(DAGGER + "\n" + RING)
+        self.assertEqual(items, [DAGGER, RING])
 
-    def test_leerzeile_beendet_item(self):
-        frage, items = items_herausloesen(DOLCH + "\n\nUnd für Slot 2?")
-        self.assertEqual(items, [DOLCH])
-        self.assertEqual(frage, "Und für Slot 2?")
+    def test_empty_line_ends_item(self):
+        question, items = extract_items(DAGGER + "\n\nAnd for slot 2?")
+        self.assertEqual(items, [DAGGER])
+        self.assertEqual(question, "And for slot 2?")
 
-    def test_ohne_item(self):
-        self.assertEqual(items_herausloesen("Wie ist mein Build?"), ("Wie ist mein Build?", []))
+    def test_no_item(self):
+        self.assertEqual(extract_items("How is my build?"), ("How is my build?", []))
 
 
 def _stats(**kw):
@@ -53,7 +53,7 @@ def _stats(**kw):
     return s
 
 
-class VerdichteVergleich(unittest.TestCase):
+class CondenseComparison(unittest.TestCase):
     def setUp(self):
         self.r = {
             "item": {"name": "Test"}, "mainSkill": "Buff", "requirements": {"dex": 60},
@@ -67,31 +67,41 @@ class VerdichteVergleich(unittest.TestCase):
             ],
         }
 
-    def test_hauptskill_ohne_schaden_wird_ersetzt(self):
-        # "Buff" macht keinen Schaden, also zählt der stärkste Schadensskill
-        self.assertEqual(verdichte_vergleich(self.r)["hauptskill"], "Stab")
+    def test_main_skill_without_damage_is_replaced(self):
+        # "Buff" deals no damage, so the strongest damage skill counts
+        self.assertEqual(condense_comparison(self.r)["main_skill"], "Stab")
 
-    def test_beste_option_zuerst(self):
-        out = verdichte_vergleich(self.r)
-        self.assertEqual([o["slot"] for o in out["optionen"]], ["Weapon 2", "Weapon 1"])
-        self.assertEqual(out["optionen"][0]["hauptskill_schaden_prozent"], 20.0)
+    def test_best_option_first(self):
+        out = condense_comparison(self.r)
+        self.assertEqual([o["slot"] for o in out["options"]], ["Weapon 2", "Weapon 1"])
+        self.assertEqual(out["options"][0]["main_skill_damage_percent"], 20.0)
 
-    def test_fehlende_attribute(self):
-        best = verdichte_vergleich(self.r)["optionen"][0]
-        self.assertFalse(best["alle_attribut_anforderungen_erfuellt"])
-        self.assertEqual(best["fehlende_attribute"], {"Dex": 5})
+    def test_missing_attributes(self):
+        best = condense_comparison(self.r)["options"][0]
+        self.assertFalse(best["all_attribute_requirements_met"])
+        self.assertEqual(best["missing_attributes"], {"Dex": 5})
 
-    def test_resistenzen_immer_mit_vorher_nachher(self):
-        res = verdichte_vergleich(self.r)["optionen"][1]["resistenzen"]
-        self.assertEqual(res["Cold"], {"vorher": 60, "nachher": 60})
+    def test_resistances_always_with_before_after(self):
+        res = condense_comparison(self.r)["options"][1]["resistances"]
+        self.assertEqual(res["Cold"], {"before": 60, "after": 60})
 
-    def test_resistenzen_unter_maximum(self):
-        opt = verdichte_vergleich(self.r)["optionen"][0]
-        self.assertEqual(opt["resistenzen_unter_maximum_nachher"], ["Cold 60 % (fehlen 15)", "Chaos 0 % (fehlen 75)"])
-        self.assertNotIn("MissingColdResist", opt["andere_werte_geaendert"])
+    def test_resistances_below_max(self):
+        opt = condense_comparison(self.r)["options"][0]
+        self.assertEqual(opt["resistances_below_max_after"], ["Cold 60 % (missing 15)", "Chaos 0 % (missing 75)"])
+        self.assertNotIn("MissingColdResist", opt["other_stats_changed"])
 
-    def test_fehler_wird_durchgereicht(self):
-        self.assertEqual(verdichte_vergleich({"error": "kaputt"}), {"error": "kaputt"})
+    def test_damage_summary_keeps_before_and_after_in_order(self):
+        best = condense_comparison(self.r)["options"][0]
+        self.assertEqual(best["main_skill_damage_summary"], "Stab: 100 -> 120 DPS (+20.0 %)")
+
+    def test_overview_names_damage_skill_not_buff(self):
+        out = condense_overview({"mainSkill": "Buff", "dps": {"Stab": {"dps": 100}, "Throw": {"dps": 50}}})
+        self.assertEqual(out["main_damage_skill"], "Stab")
+        self.assertEqual(out["main_damage_skill_dps"], 100)
+        self.assertEqual(out["skill_selected_in_pob_deals_no_damage"], "Buff")
+
+    def test_error_is_passed_through(self):
+        self.assertEqual(condense_comparison({"error": "broken"}), {"error": "broken"})
 
 
 if __name__ == "__main__":

@@ -1,14 +1,18 @@
-# Kopiere diese Datei nach config.toml und passe die Werte an.
-# config.toml wird nicht ins Repo eingecheckt.
+# Copy this file to config.toml and adjust the values.
+# config.toml is not committed to the repository.
 
 [pob]
-# Pfad zum lokalen Klon von PathOfBuilding-PoE2 (der Ordner, der "src" enthält)
-pfad = "C:/Pfad/zu/PathOfBuilding-PoE2"
+# Path to your local clone of PathOfBuilding-PoE2 (the folder that contains "src")
+path = "C:/path/to/PathOfBuilding-PoE2"
 
 [ollama]
 url = "http://127.0.0.1:11434"
-modell = "qwen3:30b"
+model = "qwen3:30b"
 
-[charaktere]
-# Hier liegt pro Charakter ein Ordner mit Build-XML und Notizen
-ordner = "charaktere"
+[characters]
+# One folder per character with its build XML and notes
+dir = "characters"
+
+[assistant]
+# Language of the answers, e.g. "English" or "German"
+language = "English"

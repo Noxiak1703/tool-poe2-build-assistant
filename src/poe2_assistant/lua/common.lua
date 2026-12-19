@@ -1,5 +1,5 @@
--- Gemeinsame Hilfsfunktionen für die Lua-Skripte des Assistenten.
--- Laufen über lua_runner.py mit Arbeitsverzeichnis <PoB>/src.
+-- Shared helpers for the assistant's Lua scripts.
+-- Run through lua_runner.py with working directory <PoB>/src.
 local M = {}
 
 M.realPrint = print
@@ -11,23 +11,23 @@ function M.readFile(path)
 	return s
 end
 
--- Lädt einen Build aus einer PoB-XML-Datei. PoBs Startmeldungen werden unterdrückt.
+-- Loads a build from a PoB XML file. PoB's startup messages are suppressed.
 function M.loadBuild(path)
 	print = function() end
 	ConPrintf = function() end
 	dofile("HeadlessWrapper.lua")
-	loadBuildFromXML(M.readFile(path), "assistent")
+	loadBuildFromXML(M.readFile(path), "assistant")
 	print = M.realPrint
 end
 
--- Gibt das Ergebnis als eine JSON-Zeile hinter einer Markierung aus (Python liest nur diese Zeile)
+-- Prints the result as a single JSON line after a marker (Python only reads that line)
 function M.emit(tbl)
 	local json = require("dkjson")
 	io.stdout:write("###JSON###", json.encode(tbl), "\n")
 	io.stdout:flush()
 end
 
--- Werte, die für jeden Charakter interessant sind (Namen wie in PoBs Ausgabe)
+-- Values that matter for any character (names as in PoB's output)
 M.STAT_KEYS = {
 	"Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "TotalEHP",
 	"Armour", "Evasion", "EvadeChance", "BlockChance",
@@ -54,7 +54,7 @@ function M.stats(o)
 	return s
 end
 
--- Name einer Sockelgruppe: erster aktiver (nicht unterstützender) Gem
+-- Name of a socket group: its first active (non-support) gem
 local function groupName(g, i)
 	for _, gem in ipairs(g.gemList or {}) do
 		local grant = gem.gemData and gem.gemData.grantedEffect
@@ -62,17 +62,17 @@ local function groupName(g, i)
 			return gem.nameSpec
 		end
 	end
-	return g.label ~= "" and g.label or ("Gruppe " .. i)
+	return g.label ~= "" and g.label or ("Group " .. i)
 end
 
--- Name des in PoB gewählten Hauptskills
+-- Name of the main skill selected in PoB
 function M.mainSkillName()
 	local i = build.mainSocketGroup
 	local g = i and build.skillsTab.socketGroupList[i]
 	return g and groupName(g, i) or nil
 end
 
--- Alle aktivierten Sockelgruppen mit Index und Name
+-- All enabled socket groups with index and name
 function M.skillGroups()
 	local res = {}
 	for i, g in ipairs(build.skillsTab.socketGroupList) do
@@ -90,8 +90,8 @@ function M.skillGroups()
 	return res
 end
 
--- Schaden je Skill über PoBs schlanken Rechner. `extra` wird jedem Aufruf mitgegeben
--- (z. B. repSlotName/repItem für einen probeweisen Item-Tausch).
+-- Damage per skill through PoB's lightweight calculator. `extra` is passed to every call
+-- (e.g. repSlotName/repItem for a trial item swap).
 function M.dpsBySkill(calc, extra)
 	local res = {}
 	for _, g in ipairs(M.skillGroups()) do

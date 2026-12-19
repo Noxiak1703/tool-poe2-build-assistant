@@ -1,104 +1,107 @@
-# PoE2 Build-Assistent
+# PoE2 Build Assistant
 
-Ein lokaler KI-Assistent für Path of Exile 2, der mit **jedem Charakter** funktioniert.
-Er läuft komplett auf dem eigenen Rechner: Ein lokales Sprachmodell (über [Ollama](https://ollama.com))
-rechnet nicht selbst, sondern ruft [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
-als Werkzeug auf. Die Zahlen kommen also immer aus PoB, nicht aus dem Gedächtnis des Modells.
+A local AI assistant for Path of Exile 2 that works with **any character**.
+It runs entirely on your own machine: a local language model (via [Ollama](https://ollama.com))
+does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
+as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: frühe Entwicklung (Version 0.1). Build-Übersicht und Item-Vergleich funktionieren.
+> Status: early development (version 0.1). Build overview and item comparison work.
 
-## Zweck
+## Purpose
 
-Für Spieler, die Build-Entscheidungen mit echten Zahlen treffen wollen, ohne jedes Mal PoB von Hand zu bedienen:
+For players who want to make build decisions with real numbers without operating PoB by hand every time:
 
-- Item-Text aus dem Spiel einfügen → Vergleich mit dem ausgerüsteten Item (Schaden je Skill, Leben, EHP, Resistenzen, Attribute) → Empfehlung
-- Build zusammenfassen und Schwachstellen nennen
+- Paste an item from the game → comparison with the equipped item (damage per skill, life, EHP, resistances, attributes) → recommendation
+- Summarise the build and point out weaknesses
 
-Geplant: Passivpunkte und Gem-Optionen durchrechnen, einen Upgrade-Plan pro Charakter führen.
+Planned: evaluating passive points and gem options, keeping an upgrade plan per character.
 
-Fachlich verantwortlich: [prevenom](https://github.com/prevenom). Fragen und Fehler bitte als Issue melden.
+Maintainer: [prevenom](https://github.com/prevenom). Please report questions and bugs as issues.
 
-### Grundsätze
+The assistant replies in the language set in `config.toml` (`[assistant] language`, default English).
 
-- **Kein Fine-Tuning:** Ein trainiertes Modell würde Mods und Gems erfinden und wäre nach jedem Patch veraltet.
-  Stattdessen liefert PoB die Daten und Berechnungen.
-- **Was sich ausrechnen lässt, rechnet das Tool, nicht das Modell:** welcher Slot am meisten bringt, ob die Attribute reichen,
-  wie sich Resistenzen ändern. Das Modell formuliert nur die Antwort.
-- **Charakterdaten bleiben lokal** in einem eigenen Ordner pro Charakter und gehören nicht ins Repo.
-- **Kein automatisiertes Handeln:** Das Tool sucht und kauft nichts auf der Trade-Seite und schreibt keine Händler an.
-  Es kann höchstens beschreiben, worauf man bei der Suche achten sollte; handeln tust du selbst.
+### Principles
 
-## Technischer Aufbau
+- **No fine-tuning:** a trained model would invent mods and gems and be outdated after every patch.
+  PoB provides the data and the calculations instead.
+- **Whatever can be calculated is calculated by the tool, not the model:** which slot gains the most, whether attributes
+  are still sufficient, how resistances change. The model only phrases the answer.
+- **Character data stays local** in one folder per character and does not belong in the repository.
+- **No automated trading:** the tool does not search or buy on the trade site and does not message sellers.
+  At most it describes what to look for; you do the trading yourself.
 
-- **Python 3.11+**, nur Standardbibliothek
-- **Ollama** mit einem Modell, das Werkzeuge aufrufen kann (getestet: `qwen3:30b` auf einer Grafikkarte mit 32 GB)
-- **Path of Building (PoE2)** als Rechenkern, ohne Fenster gestartet über PoBs eigene LuaJIT-Laufzeit
+## Architecture
+
+- **Python 3.11+**, standard library only
+- **Ollama** with a model that supports tool calling (tested: `qwen3:30b` on a GPU with 32 GB)
+- **Path of Building (PoE2)** as the calculation engine, started without a window through PoB's own LuaJIT runtime
 
 ```
-Nutzer ── Frage / Item-Text ──▶ agent.py ──▶ Ollama (Sprachmodell)
-                                   ▲               │ Werkzeug-Aufruf
-                                   │               ▼
-                              werkzeuge.py ◀── pob.py ── lua_runner.py ── PoB (lua/*.lua)
-                           (verdichtet auf
-                            die Änderungen)
+User ── question / item text ──▶ agent.py ──▶ Ollama (language model)
+                                    ▲               │ tool call
+                                    │               ▼
+                                tools.py ◀── pob.py ── lua_runner.py ── PoB (lua/*.lua)
+                           (condenses results
+                            to the changes)
 ```
 
-| Pfad | Inhalt |
+| Path | Contents |
 |---|---|
-| `src/poe2_assistent/__main__.py` | Start im Terminal, Charakter-Auswahl, Notizen einlesen |
-| `src/poe2_assistent/agent.py` | Gesprächsschleife mit Ollama, Systemanweisung, Item-Erkennung |
-| `src/poe2_assistent/werkzeuge.py` | Werkzeuge für das Modell; verdichtet PoBs Ergebnisse |
-| `src/poe2_assistent/pob.py` | Ruft die Lua-Skripte auf und liest das JSON-Ergebnis |
-| `src/poe2_assistent/lua_runner.py` | Startet PoB ohne Fenster (eigener Prozess je Aufruf) |
-| `src/poe2_assistent/lua/` | Lua-Skripte, die in PoB laufen: `build_info.lua`, `item_vergleich.lua` |
-| `docs/` | Technische Dokumentation, z. B. [wie man ein Werkzeug hinzufügt](docs/werkzeug-hinzufuegen.md) |
-| `tests/` | Tests ohne PoB und ohne Ollama |
-| `config.example.toml` | Beispielkonfiguration (enthält keine Zugangsdaten) |
+| `src/poe2_assistant/__main__.py` | Terminal entry point, character selection, reading notes |
+| `src/poe2_assistant/agent.py` | Conversation loop with Ollama, system prompt, item detection |
+| `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
+| `src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
+| `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
+| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua` |
+| `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
+| `tests/` | Tests that need neither PoB nor Ollama |
+| `config.example.toml` | Example configuration (contains no credentials) |
 
-## Schnittstellen
+## Interfaces
 
-- **Ollama:** HTTP-API `POST /api/chat` mit Werkzeug-Definitionen (Adresse in `config.toml`, Standard `http://127.0.0.1:11434`).
-- **Path of Building:** lokaler Klon von PathOfBuilding-PoE2. Genutzt werden `src/HeadlessWrapper.lua`, die Build-Berechnung
-  (`calcsTab:GetMiscCalculator`) und die Item-Klasse. PoB selbst wird nicht verändert.
-- **Build-Dateien:** PoB-Builds als XML, so wie PoB sie speichert.
-- **Keine Anmeldung bei GGG** und kein Internetzugriff außer dem, was Ollama zum Herunterladen von Modellen braucht.
+- **Ollama:** HTTP API `POST /api/chat` with tool definitions (address in `config.toml`, default `http://127.0.0.1:11434`).
+- **Path of Building:** a local clone of PathOfBuilding-PoE2. The tool uses `src/HeadlessWrapper.lua`, the build calculation
+  (`calcsTab:GetMiscCalculator`) and the item class. PoB itself is not modified.
+- **Build files:** PoB builds as XML, as PoB saves them.
+- **No login with GGG** and no internet access apart from what Ollama needs to download models.
 
-## Einrichtung
+## Setup
 
-1. [Ollama](https://ollama.com) installieren und ein Modell laden: `ollama pull qwen3:30b`
-2. [PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) klonen.
-3. Dieses Repo klonen und im Repo-Ordner installieren: `pip install -e .`
-4. `config.example.toml` nach `config.toml` kopieren und den Pfad zu PoB eintragen.
-5. Pro Charakter einen Ordner unter `charaktere/` anlegen, z. B. `charaktere/mein-ranger/`.
-6. Den Build in PoB speichern und die XML-Datei in diesen Ordner kopieren (genau eine XML pro Ordner).
-   PoB speichert Builds unter `Dokumente\Path of Building (PoE2)\Builds`.
-7. Optional: Notizen als `.md`-Dateien in denselben Ordner legen (Ziele, Plan). Der Assistent liest sie mit.
+1. Install [Ollama](https://ollama.com) and pull a model: `ollama pull qwen3:30b`
+2. Clone [PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
+3. Clone this repository and install it from its folder: `pip install -e .`
+4. Copy `config.example.toml` to `config.toml` and enter the path to PoB.
+5. Create one folder per character under `characters/`, e.g. `characters/my-ranger/`.
+6. Save the build in PoB and copy the XML file into that folder (exactly one XML per folder).
+   PoB saves builds to `Documents\Path of Building (PoE2)\Builds`.
+7. Optional: put notes as `.md` files in the same folder (goals, plans). The assistant reads them too.
 
-## Benutzung
-
-```
-poe2-assistent --charakter mein-ranger
-```
-
-Frage eintippen oder einen Item-Text einfügen (im Spiel mit der Maus über das Item und Strg+C),
-dann mit einer Leerzeile absenden. Liegt nur ein Charakter im Ordner, kann `--charakter` entfallen.
-
-Eine einzelne Frage ohne Gespräch:
+## Usage
 
 ```
-poe2-assistent --frage "Fass meinen Build kurz zusammen."
+poe2-assistant --character my-ranger
 ```
 
-## Betrieb, Wartung und Weiterentwicklung
+Type a question or paste an item text (hover the item in game and press Ctrl+C),
+then send it with an empty line. If there is only one character folder, `--character` can be omitted.
 
-- **Nach einem PoE2-Patch:** PoB aktualisieren (`git pull` im PoB-Klon). Das Tool selbst braucht dafür meist keine Änderung,
-  weil alle Spieldaten aus PoB kommen.
-- **Nach einem Re-Import des Charakters:** die neue Build-XML in den Charakter-Ordner kopieren.
-- **Anderes Modell:** in `config.toml` unter `[ollama] modell` eintragen. Das Modell muss Werkzeug-Aufrufe beherrschen.
-- **Neues Werkzeug:** siehe [docs/werkzeug-hinzufuegen.md](docs/werkzeug-hinzufuegen.md).
+A single question without a conversation:
+
+```
+poe2-assistant --ask "Summarise my build briefly."
+```
+
+## Operation, maintenance and development
+
+- **After a PoE2 patch:** update PoB (`git pull` in the PoB clone). The tool itself usually needs no change,
+  because all game data comes from PoB.
+- **After re-importing the character:** copy the new build XML into the character folder.
+- **Different model:** set `[ollama] model` in `config.toml`. The model must support tool calling.
+- **Answer language:** set `[assistant] language` in `config.toml`, e.g. `"German"`.
+- **New tool:** see [docs/adding-a-tool.md](docs/adding-a-tool.md).
 - **Tests:** `python -m unittest discover -s tests`
-- **Laufzeit:** Jeder PoB-Aufruf lädt den Build neu (etwa 3 Sekunden), eine Antwort dauert insgesamt 15–35 Sekunden.
+- **Run time:** every PoB call reloads the build (about 3 seconds); an answer takes 15–35 seconds in total.
 
-## Lizenz
+## License
 
-MIT, siehe [LICENSE](LICENSE). Path of Building ist ein eigenes Projekt der PoB-Community und wird hier nur aufgerufen, nicht mitgeliefert.
+MIT, see [LICENSE](LICENSE). Path of Building is a separate project of the PoB community; it is only called, not bundled.

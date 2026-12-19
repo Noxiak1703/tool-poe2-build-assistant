@@ -1,0 +1,103 @@
+"""Conversation loop: user <-> local language model (Ollama) <-> tools (Path of Building)."""
+import json
+import urllib.error
+import urllib.request
+
+from .tools import TOOLS, Toolbox
+
+SYSTEM = """You are a build assistant for Path of Exile 2. Always reply in {language}, whatever language the tool results are in. Be brief and concrete.
+
+Rules:
+- Only state numbers (damage, life, EHP, resistances, attributes) that come from tool results. Do not calculate anything yourself and never make up values.
+- For questions about a pasted item, call compare_item. For questions about the build, call build_overview.
+- Path of Exile 2 is not Path of Exile 1. Do not carry over mechanics, gems or mods from PoE 1.
+- Do not name gems, uniques or mods that are not in the tool results or the notes without saying that you are not sure.
+- If an item comparison has "lines_not_calculated", point it out: those lines are missing from the calculation.
+- Whether the attributes are still enough after the swap is in "all_attribute_requirements_met". If it is true, a lower attribute is not a problem.
+- Which resistances are below their maximum is in "resistances_below_max_after". Only that list counts; do not estimate this yourself.
+- Quote main skill damage from "main_skill_damage_summary" (item comparison) or "main_damage_skill_dps" (build overview) exactly as given.
+- If several slots are compared, recommend the slot with the largest gain (options are sorted by it) and mention the others only briefly.
+- You do not buy or sell anything and do not message traders. At most you can describe what to look for when searching.
+
+For an item comparison: give the verdict first (worth it / not worth it / depends), then the most important changes to main skill damage, life/EHP and resistances."""
+
+
+def extract_items(text: str) -> tuple[str, list[str]]:
+    """Separates pasted item texts (Ctrl+C in game) from the actual question.
+
+    An item starts with "Item Class:" or "Rarity:" and ends at an empty line
+    or at the next item.
+    """
+    rest, items, cur = [], [], None
+    for line in text.splitlines():
+        starts = line.startswith("Item Class:") or (
+            line.startswith("Rarity:") and not (cur and cur[-1].startswith("Item Class:")))
+        if starts:
+            if cur:
+                items.append("\n".join(cur))
+            cur = [line]
+        elif cur is not None and line.strip() == "":
+            items.append("\n".join(cur))
+            cur = None
+        elif cur is not None:
+            cur.append(line)
+        else:
+            rest.append(line)
+    if cur:
+        items.append("\n".join(cur))
+    return "\n".join(rest).strip(), items
+
+
+class Assistant:
+    def __init__(self, ollama_url: str, model: str, toolbox: Toolbox, notes: str = "", language: str = "English",
+                 log=print):
+        self.url = ollama_url
+        self.model = model
+        self.toolbox = toolbox
+        self.log = log
+        system = SYSTEM.replace("{language}", language)
+        if notes:
+            system += "\n\nThe player's notes on this character (may be outdated, tool results take precedence):\n" + notes
+        self.messages = [{"role": "system", "content": system}]
+
+    def _chat(self) -> dict:
+        body = {"model": self.model, "messages": self.messages, "tools": TOOLS, "stream": False, "think": True,
+                "options": {"num_ctx": 32768}}
+        req = urllib.request.Request(self.url + "/api/chat", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=900) as r:
+                return json.load(r)["message"]
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"Cannot reach Ollama at {self.url}. Is Ollama running? {e}") from None
+
+    def ask(self, text: str) -> str:
+        question, items = extract_items(text)
+        parts = []
+        for it in items:
+            nr = self.toolbox.add_item(it)
+            parts.append(f"[Item {nr}]\n{it}")
+            self.log(f"(item {nr} detected)")
+        content = "\n\n".join(parts + [question or "Is this item worth it for me?"])
+        self.messages.append({"role": "user", "content": content})
+
+        for _ in range(8):  # limit on tool rounds
+            msg = self._chat()
+            answer = msg.get("content") or ""
+            # Some models still put their reasoning into the text
+            if "</think>" in answer:
+                answer = answer.split("</think>", 1)[1]
+            calls = msg.get("tool_calls") or []
+            self.messages.append({"role": "assistant", "content": answer, "tool_calls": calls} if calls
+                                 else {"role": "assistant", "content": answer})
+            if not calls:
+                return answer.strip()
+            for c in calls:
+                fn = c["function"]
+                args = fn.get("arguments") or {}
+                if isinstance(args, str):
+                    args = json.loads(args or "{}")
+                self.log(f"(PoB: {fn['name']} {json.dumps(args, ensure_ascii=False) if args else ''})")
+                result = self.toolbox.run(fn["name"], args)
+                self.messages.append({"role": "tool", "tool_name": fn["name"], "content": result})
+        return "Stopped: too many tool calls in a row."

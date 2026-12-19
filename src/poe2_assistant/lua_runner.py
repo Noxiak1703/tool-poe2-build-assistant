@@ -1,13 +1,13 @@
-"""Führt ein Lua-Skript mit der LuaJIT-DLL von Path of Building aus (headless).
+"""Runs a Lua script with Path of Building's LuaJIT DLL (headless).
 
-Aufruf:  python lua_runner.py <pob-pfad> <skript.lua> [argumente ...]
+Usage:  python lua_runner.py <pob-path> <script.lua> [arguments ...]
 
-Das Skript läuft mit Arbeitsverzeichnis <pob-pfad>/src (wie PoB selbst) und bekommt
-die Argumente in der globalen Tabelle POBTOOL_ARGS. POBTOOL_DIR zeigt auf den Ordner
-mit den Lua-Skripten dieses Tools.
+The script runs with working directory <pob-path>/src (like PoB itself) and receives
+its arguments in the global table POBTOOL_ARGS. POBTOOL_DIR points to the folder
+with this tool's Lua scripts.
 
-Läuft als eigener Prozess, weil PoB viele globale Zustände setzt und jeder Aufruf
-einen frischen Lua-Zustand braucht.
+Runs as a separate process because PoB sets a lot of global state and every call
+needs a fresh Lua state.
 """
 import ctypes
 import os
@@ -27,7 +27,7 @@ def main() -> int:
     runtime = os.path.join(pob, "runtime")
     src = os.path.join(pob, "src")
     if not os.path.exists(os.path.join(runtime, "lua51.dll")) or not os.path.isdir(src):
-        print(f"Kein Path-of-Building-Ordner (runtime/lua51.dll und src/ fehlen): {pob}", file=sys.stderr)
+        print(f"Not a Path of Building folder (runtime/lua51.dll and src/ missing): {pob}", file=sys.stderr)
         return 2
 
     os.add_dll_directory(runtime)
@@ -67,7 +67,7 @@ dofile(POBTOOL_SCRIPT)
     if lua.luaL_loadbuffer(L, code, len(code), b"=lua_runner") != 0 or lua.lua_pcall(L, 0, 0, 0) != 0:
         msg = lua.lua_tolstring(L, -1, None)
         sys.stdout.flush()
-        print("\nLua-Fehler:", msg.decode("utf-8", "replace") if msg else "?", file=sys.stderr)
+        print("\nLua error:", msg.decode("utf-8", "replace") if msg else "?", file=sys.stderr)
         return 1
     return 0
 
