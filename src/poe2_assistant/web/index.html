@@ -37,9 +37,10 @@
 
 <aside class="stats-rail" id="statsRail" aria-label="Character stats" data-t-aria="Character stats"></aside>
 
-<main class="view" id="view-overview"></main>
+<main class="views">
+<section class="view" id="view-overview"></section>
 
-<main class="view tree-view" id="view-tree">
+<section class="view tree-view" id="view-tree">
   <div class="canvas-wrap">
     <canvas id="treeCv" aria-label="Passive tree" data-t-aria="Passive tree"></canvas>
     <div class="overlay tl">
@@ -63,13 +64,14 @@
   </div>
   <aside class="inspector" id="treeSide"></aside>
   <div class="tree-safe" id="treeSafe" aria-hidden="true"></div>
-</main>
+</section>
 
-<main class="view" id="view-items"></main>
-<main class="view" id="view-craft"></main>
-<main class="view" id="view-gems"></main>
-<main class="view" id="view-plan"></main>
-<main class="view" id="view-quests"></main>
+<section class="view" id="view-items"></section>
+<section class="view" id="view-craft"></section>
+<section class="view" id="view-gems"></section>
+<section class="view" id="view-plan"></section>
+<section class="view" id="view-quests"></section>
+</main>
 
 <aside class="chat" id="chat" aria-label="Assistant" data-t-aria="Assistant">
   <div class="chat-head"><b data-t="Assistant">Assistant</b><span class="sub" id="chatModel"></span><button class="btn ghost small" id="chatReset" data-t="New conversation">New conversation</button></div>

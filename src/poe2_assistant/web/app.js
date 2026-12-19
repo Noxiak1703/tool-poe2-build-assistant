@@ -103,7 +103,7 @@ function show(v) {
   S.view = v; localStorage.setItem("view", v);
   document.body.dataset.v = v;
   // Inactive views are hidden for screen readers and page text too, not only visually
-  document.querySelectorAll("main.view").forEach((m) => (m.hidden = m.id !== `view-${v}`));
+  document.querySelectorAll(".view").forEach((m) => (m.hidden = m.id !== `view-${v}`));
   document.querySelectorAll(".nav button").forEach((b) => {
     b.classList.toggle("on", b.dataset.v === v);
     b.setAttribute("aria-current", b.dataset.v === v ? "page" : "false");
@@ -316,7 +316,7 @@ async function compareItem() {
 /* ---------- Gems ---------- */
 // Supports with a usage condition: PoB counts their bonus as if always active
 const usageNote = (x) => x.usageCondition
-  ? `<br><span style="color:var(--warn)">${esc(t("PoB counts this bonus as if always active. In game: {text}", { text: x.usageCondition }))}</span>` : "";
+  ? `<br><span style="color:var(--warn)">${esc(t("PoB counts this bonus as if always active. Gem text (English): {text}", { text: x.usageCondition }))}</span>` : "";
 
 function renderGems() {
   const el = $("view-gems"), o = S.ov;

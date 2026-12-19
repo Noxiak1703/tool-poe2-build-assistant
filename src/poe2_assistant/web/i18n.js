@@ -70,7 +70,7 @@ const TRANSLATIONS = {
     "Best swaps": "Beste Tausche", "for {gem}": "statt {gem}", "up to ": "bis zu ", "tier {n}": "Stufe {n}",
     "No swap gains damage.": "Kein Tausch bringt mehr Schaden.", "Add if you have a free socket": "Zusätzlich, falls ein Sockel frei ist",
     "same family as {gem}": "gleiche Familie wie {gem}", "used in {list}": "steckt in {list}",
-    "PoB counts this bonus as if always active. In game: {text}": "PoB rechnet den Bonus, als wäre er immer aktiv. Im Spiel: {text}",
+    "PoB counts this bonus as if always active. Gem text (English): {text}": "PoB zählt den Bonus, als wäre er immer aktiv. Gem-Text (Englisch): {text}",
     "PoB calculates with these settings": "Damit rechnet PoB",
     "From the build's Configuration tab. Change them in PoB if they do not match how you play.":
       "Aus dem Configuration-Tab des Builds. Ändere sie in PoB, wenn sie nicht zu deiner Spielweise passen.",

@@ -98,6 +98,21 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "gem_level",
+            "description": "Damage of a skill at higher levels of its skill gem (e.g. level 16 instead of 15), with the "
+                           "character level each gem level needs. Use for questions about gem levels or level upgrades.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill": {"type": "string", "description": "Skill name, e.g. 'Blade of Night'. Empty = main damage skill."},
+                    "up_to_level": {"type": "integer", "description": "Highest gem level to try (default: current + 5, max 20)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "gem_options",
             "description": "Calculates in Path of Building how much each current support gem of a skill is worth, which "
                            "other support gems would add the most damage, and the best swap for the weakest support. "
@@ -525,6 +540,24 @@ def weak_spots(overview: dict) -> dict:
     bases = [(e["slot"], e["item"]) for e in overview.get("equipment") or []
              if e["slot"] in BASE_LEVEL_SLOTS and e["item"].get("baseLevel") is not None]
     bases.sort(key=lambda x: x[1]["baseLevel"])
+    # Mana: cost of the main damage skill per second against regeneration (leech comes on top while hitting)
+    cost, regen = s.get("ManaPerSecondCost"), s.get("ManaRegenRecovery")
+    mana = None
+    if cost:
+        mana = {"main_skill_cost_per_second": cost, "regeneration_per_second": regen,
+                "leech_per_second_while_hitting": s.get("ManaLeechGainRate"),
+                "cost_per_use": s.get("ManaCost"),
+                "balance_without_leech": round((regen or 0) - cost, 1)}
+    hits = {k.removesuffix("MaximumHitTaken"): s.get(k) for k in
+            ("PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken")
+            if s.get(k) is not None}
+    lowest_hits = sorted(hits.items(), key=lambda kv: kv[1])[:2]
+    gems_below = []
+    for g in overview.get("skills") or []:
+        for gem in g.get("gems") or []:
+            m = gem.get("maxLevelForCharacter")
+            if m and not gem.get("support") and (gem.get("level") or 0) < m:
+                gems_below.append(f"{gem['name']}: level {gem['level']}, level {m} possible at character level {level}")
     return {
         "character_level": level,
         "elemental_resistances_below_max": res_below_max,
@@ -532,6 +565,10 @@ def weak_spots(overview: dict) -> dict:
         "chaos_resistance": f"{s.get('ChaosResist')} % (max {(s.get('ChaosResist') or 0) + (s.get('MissingChaosResist') or 0)} %)",
         "missing_attributes": missing_attr,
         "empty_slots": overview.get("emptySlots") or [],
+        "mana": mana,
+        "lowest_maximum_hits_taken": [f"{k} {v}" for k, v in lowest_hits],
+        "evade_chance_percent": s.get("EvadeChance"),
+        "skill_gems_below_possible_level": gems_below,
         "weapons_and_armour_with_lowest_base_level": [
             f"{slot}: {it['name']} (base level {it['baseLevel']}, {level - it['baseLevel']} below character level)"
             for slot, it in bases[:4]],
@@ -672,6 +709,15 @@ class Toolbox:
             if name == "evaluate_passive":
                 r = pob.passive_node(self.pob_path, self.build_xml, str(args.get("name") or ""), config=self.config)
                 return json.dumps(condense_passive_node(r), ensure_ascii=False)
+            if name == "gem_level":
+                r = pob.gem_level(self.pob_path, self.build_xml, str(args.get("skill") or ""),
+                                  int(args.get("up_to_level") or 0), config=self.config)
+                if "error" not in r:
+                    for row in r["levels"]:
+                        row["available_now"] = (row.get("characterLevel") or 0) <= (r.get("characterLevel") or 0)
+                    r["note"] = ("DPS per gem level, calculated by PoB. 'characterLevel' is the character level the gem level "
+                                 "needs; levels marked available_now=false cannot be used yet.")
+                return json.dumps(r, ensure_ascii=False)
             if name == "gem_options":
                 r = pob.gem_options(self.pob_path, self.build_xml, str(args.get("skill") or ""), config=self.config)
                 return json.dumps(condense_gems(r), ensure_ascii=False)

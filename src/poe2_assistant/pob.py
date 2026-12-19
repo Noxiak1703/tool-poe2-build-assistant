@@ -103,5 +103,10 @@ def appraise(pob_path: str, build_xml: str, item_text: str, slot: str = "auto", 
     return craft(pob_path, build_xml, "appraise", {"text": item_text, "slot": slot}, config=config)
 
 
+def gem_level(pob_path: str, build_xml: str, skill: str = "", up_to: int = 0, config: str | None = None) -> dict:
+    """Damage of a skill at other levels of its skill gem, with the character level each needs."""
+    return run(pob_path, "gem_level.lua", os.path.abspath(build_xml), skill, str(up_to or ""), config=config)
+
+
 def quests(pob_path: str, build_xml: str, config: str | None = None) -> dict:
     return run(pob_path, "quests.lua", os.path.abspath(build_xml), config=config)

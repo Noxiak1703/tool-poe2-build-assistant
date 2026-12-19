@@ -111,6 +111,7 @@ textarea { resize: vertical; line-height: 1.4; }
 .nav button.on { background: var(--amber-soft); color: var(--amber); }
 .nav .chat-tab { display: none; }
 
+main.views { display: contents; }
 .view { grid-area: view; min-width: 0; min-height: 0; overflow: auto; display: none; padding: 8px 4px 24px; }
 body[data-v="overview"] #view-overview, body[data-v="items"] #view-items, body[data-v="gems"] #view-gems,
 body[data-v="plan"] #view-plan, body[data-v="quests"] #view-quests, body[data-v="craft"] #view-craft { display: block; }

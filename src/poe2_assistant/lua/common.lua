@@ -96,6 +96,7 @@ M.STAT_KEYS = {
 	"LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	"LifeRegenRecovery", "ManaRegenRecovery",
 	"LifeLeechGainRate", "ManaLeechGainRate",  -- depend on the skill: calculate with the main damage skill
+	"ManaCost", "ManaPerSecondCost",           -- mana cost per use and per second of the main damage skill
 }
 
 local function round(v)
@@ -138,8 +139,17 @@ function M.skillGroups()
 			local gems = {}
 			for _, gem in ipairs(g.gemList or {}) do
 				if gem.nameSpec and gem.nameSpec ~= "" then
+					local ge = gem.gemData and gem.gemData.grantedEffect
+					-- Highest gem level (up to 20) the character level allows; skill gems only
+					local maxLevel
+					if ge and not ge.support and ge.levels then
+						for lvl = 1, math.min(20, #ge.levels) do
+							local req = ge.levels[lvl].levelRequirement or 0
+							if req <= (build.characterLevel or 1) then maxLevel = lvl end
+						end
+					end
 					gems[#gems + 1] = { name = gem.nameSpec, level = gem.level, quality = gem.quality,
-						enabled = gem.enabled ~= false }
+						enabled = gem.enabled ~= false, support = ge and ge.support or false, maxLevelForCharacter = maxLevel }
 				end
 			end
 			res[#res + 1] = { index = i, name = groupName(g, i), slot = g.slot, gems = gems }
