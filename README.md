@@ -123,6 +123,7 @@ poe2-assistant --ask "Summarise my build briefly."
 
 - **After a PoE2 patch:** update PoB (`git pull` in the PoB clone). The tool itself usually needs no change,
   because all game data comes from PoB.
+- **Reload in the browser UI:** reads the build file again. If another local tool can re-import the character and rewrite that file, put its address in the character's `character.toml` as `refresh_url = "http://127.0.0.1:<port>/<path>"`; Reload then calls it with POST first. Only addresses on this PC are accepted.
 - **After re-importing the character:** save it in PoB. With `character.toml` pointing at that file, nothing else is needed; otherwise copy the new XML into the character folder.
 - **Different model:** set `[ollama] model` in `config.toml`. The model must support tool calling.
 - **Answer language:** set `[assistant] language` in `config.toml`, e.g. `"German"`.

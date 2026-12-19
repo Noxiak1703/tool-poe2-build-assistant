@@ -31,13 +31,29 @@ def pick_character(folder: str, name: str | None) -> str:
     sys.exit(f"Please pass --character. Available: {', '.join(found) or '(none)'}")
 
 
+def character_settings(path: str) -> dict:
+    """Settings from the character folder's character.toml (empty if there is none).
+
+    build:        path to the build XML (absolute or relative to the folder)
+    refresh_url:  optional local address that re-imports the character and rewrites the build file;
+                  the UI's Reload calls it with POST before reading the build again
+    """
+    ct = os.path.join(path, "character.toml")
+    if not os.path.exists(ct):
+        return {}
+    with open(ct, "rb") as f:
+        try:
+            return tomllib.load(f)
+        except tomllib.TOMLDecodeError as e:
+            raise ValueError(f"{ct} is not valid TOML: {e}") from None
+
+
 def build_xml(path: str) -> str:
     """The character's build file: the one named in character.toml (build = "..."), so a build that
     PoB or another tool keeps up to date can be used directly; otherwise the only .xml in the folder."""
     ct = os.path.join(path, "character.toml")
     if os.path.exists(ct):
-        with open(ct, "rb") as f:
-            build = tomllib.load(f).get("build")
+        build = character_settings(path).get("build")
         if build:
             build = build if os.path.isabs(build) else os.path.join(path, build)
             if not os.path.isfile(build):

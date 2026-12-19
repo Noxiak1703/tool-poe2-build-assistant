@@ -676,7 +676,8 @@ function renderInspector() {
 async function pickChar(name) {
   S.char = name; localStorage.setItem("char", name);
   $("charSub").textContent = "";
-  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, error: null });
+  const keepError = S.refreshing === false && S.error;  // an import error stays visible after the reload
+  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, error: keepError || null });
   tview = null;
   $("view-items").dataset.ready = "";
   renderView(); renderStatus(); loadChat();
@@ -745,7 +746,25 @@ async function addChar() {
   } catch (e) { AD.error = e.message; AD.busy = false; renderAddChar(); }
 }
 $("addCharBtn").onclick = openAddChar;
-$("reloadBtn").onclick = () => S.char && pickChar(S.char);
+// Reload: re-import the character first if its character.toml has a refresh_url, then read the build again
+$("reloadBtn").onclick = async () => {
+  if (!S.char || S.refreshing) return;
+  S.refreshing = true; $("reloadBtn").disabled = true; S.error = null;
+  setBusy("Importing the character", true);
+  try {
+    const r = await call(api("refresh"), {});
+    S.notice = r.imported ? (r.changes.length ? t("Imported: {list}", { list: r.changes.join(", ") }) : t("Imported, no changes"))
+      : (r.buildChanged ? "" : t("Build file unchanged"));
+  } catch (e) { S.error = e.message; }
+  setBusy("Importing the character", false);
+  S.refreshing = false; $("reloadBtn").disabled = false;
+  pickChar(S.char).then(() => { if (S.notice) { showNotice(S.notice); S.notice = null; } });
+};
+function showNotice(text) {
+  const el = document.querySelector(".status .state");
+  if (el) el.innerHTML = `<span class="dot ok"></span>${esc(text)}`;
+  clearTimeout(showNotice.t); showNotice.t = setTimeout(renderStatus, 12000);
+}
 
 async function init() {
   renderStatus();

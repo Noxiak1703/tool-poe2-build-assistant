@@ -17,11 +17,13 @@ import ssl
 import threading
 import time
 import traceback
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import builds, pob
-from .__main__ import build_xml, read_notes
+from .__main__ import build_xml, character_settings, read_notes
 from .agent import Assistant
 from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives,
                     weak_spots)
@@ -203,6 +205,8 @@ def make_handler(app: App):
                         raise ValueError(str(e)) from None
                     finally:
                         c.chat_lock.release()
+                if what == "refresh":
+                    return refresh(c)
                 if what == "chat/reset":
                     c._reset()
                     return {"ok": True}
@@ -236,6 +240,40 @@ def make_handler(app: App):
             self._route("POST")
 
     return Handler
+
+
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def refresh(c: "Character") -> dict:
+    """Re-imports the character with the refresh_url from its character.toml (if any), then reads the
+    build again. The address must be on this PC: it is meant for a local tool that rewrites the build file."""
+    url = character_settings(c.folder).get("refresh_url")
+    before = os.path.getmtime(c.xml)
+    result = {"imported": False, "changes": []}
+    if url:
+        u = urlparse(url)
+        if u.scheme not in ("http", "https") or u.hostname not in LOOPBACK:
+            raise ValueError("refresh_url in character.toml must be an http(s) address on this PC (127.0.0.1 or localhost).")
+        req = urllib.request.Request(url, data=b"{}", method="POST", headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                body = json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read()).get("error")
+            except ValueError:
+                msg = None
+            raise ValueError(f"Import failed: {msg or e.reason}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise ValueError(f"The import at {url} is not reachable: {getattr(e, 'reason', e)}") from None
+        if isinstance(body, dict) and body.get("error"):
+            raise ValueError(f"Import failed: {body['error']}")
+        changes = (body.get("importInfo") or {}).get("changes") if isinstance(body, dict) else None
+        result.update(imported=True, changes=[str(x) for x in changes] if isinstance(changes, list) else [])
+    c.fresh()
+    result["buildChanged"] = os.path.getmtime(c.xml) != before
+    return result
 
 
 class DualServer(ThreadingHTTPServer):

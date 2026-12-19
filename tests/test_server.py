@@ -27,6 +27,11 @@ class Server(unittest.TestCase):
         os.makedirs(os.path.join(cls.tmp.name, "chars", "witch"))
         with open(os.path.join(cls.tmp.name, "chars", "witch", "character.toml"), "w") as f:
             f.write('build = "missing.xml"\n')
+        os.makedirs(os.path.join(cls.tmp.name, "chars", "remote"))
+        with open(os.path.join(cls.tmp.name, "chars", "remote", "build.xml"), "w") as f:
+            f.write("<PathOfBuilding2/>")
+        with open(os.path.join(cls.tmp.name, "chars", "remote", "character.toml"), "w") as f:
+            f.write('build = "build.xml"\nrefresh_url = "http://example.com/import"\n')
         with open(os.path.join(cls.tmp.name, "secret.txt"), "w") as f:
             f.write("do not serve")
         cfg = Config(pob_path=cls.tmp.name, ollama_url="http://127.0.0.1:1", model="m",
@@ -55,7 +60,16 @@ class Server(unittest.TestCase):
 
     def test_characters(self):
         code, body = self.get("/api/characters")
-        self.assertEqual(json.loads(body)["characters"], ["ranger", "witch"])
+        self.assertEqual(json.loads(body)["characters"], ["ranger", "remote", "witch"])
+
+    def test_refresh_url_must_be_on_this_pc(self):
+        req = urllib.request.Request(self.base + "/api/c/remote/refresh", data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(req)
+        with cm.exception as e:
+            self.assertEqual(e.code, 400)
+            self.assertIn("on this PC", json.loads(e.read())["error"])
 
     def test_character_toml_with_missing_build(self):
         code, body = self.get("/api/c/witch/overview")
