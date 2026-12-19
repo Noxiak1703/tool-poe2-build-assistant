@@ -176,6 +176,38 @@ table.t td.v, table.t th.v { text-align: right; font-family: var(--num); font-va
 .busy-line { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 16px 0; }
 details > summary { cursor: pointer; }
 
+/* ---------- Overview: fixed layout in rows; panels in a row share one height ----------
+   Sized by the width of the view itself (container query), so it fits with or without stats rail and chat. */
+#view-overview { container-type: inline-size; }
+.ov { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "hero" "def" "res" "attr" "facts" "hist" "eq"; }
+.ov-hero { grid-area: hero; } .ov-def { grid-area: def; } .ov-res { grid-area: res; } .ov-attr { grid-area: attr; }
+.ov-facts { grid-area: facts; } .ov-hist { grid-area: hist; } .ov-eq { grid-area: eq; }
+.ov > .panel { min-width: 0; }
+.ov-hist { max-height: 420px; overflow-y: auto; }
+.hero.ov-hero { display: grid; gap: 4px 32px; grid-template-columns: minmax(0, 1fr); }
+.hero .hero-main .value { margin-bottom: 4px; }
+.kvs.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bar.attr { grid-template-columns: 96px minmax(0, 1fr) 74px; padding: 8px 0; }
+.eq-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 18px; }
+.eq { padding: 9px 0; border-top: 1px solid var(--line); min-width: 0; }
+.eq .slot { color: var(--muted); font-size: 12px; }
+.eq .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eq .base { color: var(--faint); font-size: 12px; }
+@container (min-width: 620px) {
+  .ov { grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas: "hero hero" "def res" "attr facts" "hist hist" "eq eq"; }
+  .hero.ov-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+}
+@container (min-width: 980px) {
+  .ov { grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-areas: "hero hero hero" "def res attr" "facts hist hist" "eq eq eq"; }
+  .ov-hist { max-height: none; }
+  .hero-skills { columns: 2; column-gap: 28px; }
+  .hero-skills .row { break-inside: avoid; }
+  .ov-facts, .ov-hist { max-height: 360px; overflow-y: auto; }
+}
+
 /* ---------- Forms (items, plan) ---------- */
 .form { display: grid; gap: 10px; }
 .form .line { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }

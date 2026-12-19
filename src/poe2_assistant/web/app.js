@@ -131,15 +131,17 @@ function renderOverview() {
   if (!o) { el.innerHTML = `<div class="msg">${t("Loading the build…")}</div>`; return; }
   if (o.error) { el.innerHTML = `<div class="msg err">${esc(o.error)}</div>`; return; }
   const s = o.stats || {}, w = o.weak_spots || {};
-  const skills = Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps);
+  const skills = Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).filter(([n]) => n !== o.main_damage_skill);
   const resRow = (k) => {
     const v = s[k + "Resist"], miss = s[`Missing${k}Resist`] || 0, max = v + miss;
     return bar(t(k), Math.max(0, v), 90, k === "Chaos" ? (v > 0 ? "ok" : "") : miss > 0 ? (miss > 5 ? "danger" : "warn") : "ok", max, `${fmt(v)}<small>/ ${fmt(max)}</small>`);
   };
-  const attr = ["Str", "Dex", "Int"].map((a) => {
-    const short = (s["Req" + a] || 0) > (s[a] || 0);
-    return `<div class="kv"><div class="k">${t(STAT_NAMES[a])}</div><div class="v ${short ? "neg" : ""}">${fmt(s[a])}<small>${t("needs {n}", { n: fmt(s["Req" + a]) })}</small></div></div>`;
-  }).join("");
+  // Attributes as bars against their requirement (the marker), so a shortfall is visible at a glance
+  const attrRow = (a, cls) => {
+    const v = s[a] || 0, req = s["Req" + a] || 0, max = Math.max(v, req, 1) * 1.15;
+    return `<div class="bar attr"><span class="${cls}">${t(STAT_NAMES[a])}</span><span class="track"><span class="fill ${v < req ? "danger" : "ok"}" style="width:${(v / max) * 100}%"></span>` +
+      `<span class="cap" style="left:${(req / max) * 100}%"></span></span><span class="v">${fmt(v)}<small>/ ${fmt(req)}</small></span></div>`;
+  };
   // Facts built from the numbers, so they can be shown in the interface language
   const facts = [];
   ["Fire", "Cold", "Lightning"].forEach((k) => {
@@ -153,28 +155,31 @@ function renderOverview() {
     .forEach((e) => facts.push(["", t("Old base: {slot} – {item}, base level {lvl}", { slot: t(e.slot), item: e.item.name, lvl: e.item.baseLevel })]));
   facts.push(["", t("Chaos resistance {v} % of {max} %", { v: fmt(s.ChaosResist), max: fmt((s.ChaosResist || 0) + (s.MissingChaosResist || 0)) })]);
   const eq = (o.equipment || []).filter((e) => !/^(Flask|Charm)/.test(e.slot));
+  const hasBase = (slot) => /^(Weapon|Helmet|Body|Gloves|Boots)/.test(slot);
   el.innerHTML = `<div class="page-head"><h1>${t("Overview")}</h1><span class="sub">${esc(t(o.class))}${o.ascendancy ? " · " + esc(o.ascendancy) : ""} · ${t("level {n}", { n: o.level })}</span></div>` +
-    `<div class="grid masonry">` +
-    `<section class="panel hero"><div class="skill">${esc(o.main_damage_skill || t("No damage skill"))}</div>` +
+    // Fixed layout: rows whose panels share one height (see .ov in app.css)
+    `<div class="ov">` +
+    `<section class="panel hero ov-hero"><div class="hero-main"><div class="skill">${esc(o.main_damage_skill || t("No damage skill"))}</div>` +
       `<div class="value">${fmt(o.main_damage_skill_dps)}<small>DPS</small></div>` +
-      `<div class="rows">${skills.filter(([n]) => n !== o.main_damage_skill).map(([n, d]) =>
-        `<div class="row"><span class="n">${esc(n)}</span><span class="v">${fmt(d.dps)}</span></div>`).join("")}</div>` +
       (o.skill_selected_in_pob_deals_no_damage ? `<div class="note">${esc(t("The skill selected in PoB ({skill}) deals no damage, so the strongest damage skill is shown.", { skill: o.skill_selected_in_pob_deals_no_damage }))}</div>` : "") +
-    `</section>` +
-    `<section class="panel"><h2>${t("Defence")}</h2><div class="kvs">` +
+      `</div><div class="rows hero-skills">${skills.map(([n, d]) =>
+        `<div class="row"><span class="n">${esc(n)}</span><span class="v">${fmt(d.dps)}</span></div>`).join("")}</div></section>` +
+    `<section class="panel ov-def"><h2>${t("Defence")}</h2><div class="kvs three">` +
       [["Life", s.Life], ["Energy shield", s.EnergyShield], ["Mana", s.Mana], ["EHP", s.TotalEHP], ["Evasion", s.Evasion], ["Armour", s.Armour],
        ["Spirit free", s.SpiritUnreserved], ["Move speed", s.MovementSpeed, "%"], ["Life leech /s", s.LifeLeechGainRate]]
         .map(([k, v, u]) => `<div class="kv"><div class="k">${t(k)}</div><div class="v">${u ? pct(v) : fmt(v)}</div></div>`).join("") +
     `</div></section>` +
-    `<section class="panel"><h2>${t("Resistances")}</h2>${["Fire", "Cold", "Lightning", "Chaos"].map(resRow).join("")}` +
-      `<h2 style="margin-top:14px">${t("Attributes")}</h2><div class="kvs">${attr}</div></section>` +
-    `<section class="panel"><h2>${t("Worth a look")}</h2><div class="facts">${facts.map(([tone, x]) =>
+    `<section class="panel ov-res"><h2>${t("Resistances")}</h2>${["Fire", "Cold", "Lightning", "Chaos"].map(resRow).join("")}</section>` +
+    `<section class="panel ov-attr"><h2>${t("Attributes")}<span class="sub">${t("value / required")}</span></h2>` +
+      attrRow("Str", "c-str") + attrRow("Dex", "c-dex") + attrRow("Int", "c-int") + `</section>` +
+    `<section class="panel ov-facts"><h2>${t("Worth a look")}</h2><div class="facts">${facts.map(([tone, x]) =>
       `<div class="fact"><span class="dot ${tone}"></span><span>${esc(x)}</span></div>`).join("")}</div></section>` +
-    `<section class="panel"><h2>${t("Equipment")}</h2><table class="t"><tr><th>${t("Slot")}</th><th>${t("Item")}</th><th class="v">${t("Base lvl")}</th></tr>` +
-      // Base level only where the base sets damage or defences; for jewellery and belts the implicit matters
-      eq.map((e) => `<tr><td class="muted">${esc(t(e.slot))}</td><td>${esc(e.item.name)}</td>` +
-        `<td class="v">${/^(Weapon|Helmet|Body|Gloves|Boots)/.test(e.slot) ? fmt(e.item.baseLevel) : ""}</td></tr>`).join("") +
-    `</table></section>` + renderHistory() + `</div>`;
+    renderHistory() +
+    `<section class="panel ov-eq"><h2>${t("Equipment")}</h2><div class="eq-grid">` +
+      eq.map((e) => `<div class="eq"><div class="slot">${esc(t(e.slot))}</div><div class="name">${esc(e.item.name)}</div>` +
+        `<div class="base">${hasBase(e.slot) && e.item.baseLevel != null ? esc(t("base level {n}", { n: e.item.baseLevel })) : "&nbsp;"}</div></div>`).join("") +
+    `</div></section>` +
+    `</div>`;
 }
 
 /* ---------- History of imports (snapshots when the build file changed) ---------- */
@@ -199,9 +204,9 @@ function historyChip(c) {
 }
 function renderHistory() {
   const h = S.hist;
-  if (!h || !h.length) return "";
+  if (!h || !h.length) return `<section class="panel ov-hist"><h2>${t("History")}</h2><div class="empty">${t("Appears after the next import.")}</div></section>`;
   const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  return `<section class="panel"><h2>${t("History")}<span class="sub">${t("{n} entries", { n: h.length })}</span></h2>` +
+  return `<section class="panel ov-hist"><h2>${t("History")}<span class="sub">${t("{n} entries", { n: h.length })}</span></h2>` +
     h.slice(0, 8).map((e) => `<div class="hist"><div class="when">${esc(when(e.at))}</div><div class="chips">` +
       (e.changes.length ? e.changes.slice(0, 12).map((c) => { const [txt, cls] = historyChip(c); return `<span class="chip ${cls}">${esc(txt)}</span>`; }).join("")
         : `<span class="chip">${t("First snapshot")}</span>`) + `</div></div>`).join("") + `</section>`;
@@ -291,7 +296,7 @@ function renderGems() {
   else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>`;
   else if (g) {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
-    html += `<div class="grid masonry">` +
+    html += `<div class="grid same-height">` +   // fixed order: current supports, swaps, additions; then settings
       `<section class="panel"><h2>${t("Current supports")}<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
         (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
       `<section class="panel"><h2>${t("Best swaps")}</h2><div class="rows">` +

@@ -143,6 +143,7 @@ const TRANSLATIONS = {
     "Search views, nodes, stats, or ask the assistant": "Ansichten, Knoten, Werte suchen oder den Assistenten fragen",
     "Choose": "Auswählen", "Open": "Öffnen", "Close": "Schließen", "Actions": "Aktionen", "Characters": "Charaktere",
     "Stats": "Werte", "Ask: “{q}”": "Fragen: „{q}“", "Nothing found": "Nichts gefunden",
+    "value / required": "Wert / benötigt", "base level {n}": "Basis-Level {n}", "Appears after the next import.": "Erscheint nach dem nächsten Import.",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",
