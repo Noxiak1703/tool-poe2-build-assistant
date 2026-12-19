@@ -161,6 +161,10 @@ const TRANSLATIONS = {
     "Jewel": "Juwel", "Now": "Jetzt", "Socket": "Sockel", "Socket near {n}": "Sockel bei {n}", "{n} points for the path": "{n} Punkte Weg",
     "{skill}: {pct} with this jewel in the socket": "{skill}: {pct} mit diesem Juwel im Sockel",
     "Includes the {n} passive points on the path to the socket.": "Enthält die {n} Passivpunkte auf dem Weg zum Sockel.",
+    "Flask": "Flask", "Charm": "Charm", "flask": "der Flask", "charm": "dem Charm", "Charm 1": "Charm 1", "Charm 2": "Charm 2", "Charm 3": "Charm 3",
+    "Life recovered": "Geheiltes Leben", "Mana recovered": "Geheiltes Mana", "Recovery duration": "Heildauer", "Instant recovery": "Sofort-Heilung",
+    "Maximum charges": "Maximale Ladungen", "Charges per use": "Ladungen pro Nutzung", "Effect": "Wirkung", "Charm duration": "Charm-Dauer",
+    "Calculated with the {item} in use.": "Gerechnet mit {item} im Einsatz.",
     "Add character": "Charakter hinzufügen", "No characters yet.": "Noch keine Charaktere.",
     "Pick a build you saved in Path of Building. The assistant always reads its current state, so after a re-import saving in PoB is enough.":
       "Wähle einen Build, den du in Path of Building gespeichert hast. Der Assistent liest immer den aktuellen Stand, nach einem Re-Import reicht also Speichern in PoB.",

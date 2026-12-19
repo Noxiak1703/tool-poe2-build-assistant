@@ -15,13 +15,19 @@ local GEAR = {
 	["Helmet"] = true, ["Body Armour"] = true, ["Gloves"] = true, ["Boots"] = true, ["Belt"] = true,
 	["Amulet"] = true, ["Ring"] = true, ["Shield"] = true, ["Focus"] = true, ["Quiver"] = true,
 	["Buckler"] = true, ["Jewel"] = true,  -- jewels go into passive tree sockets
+	["Flask"] = true, ["Charm"] = true,    -- magic only: one prefix and one suffix
 }
 local function craftable(base)
 	if base.hidden then return false end
 	return GEAR[base.type] or base.weapon ~= nil
 end
--- Prefixes (and suffixes) an item can have: jewels 2, everything else 3
-local function affixLimit(base) return base.type == "Jewel" and 2 or 3 end
+-- Prefixes (and suffixes) an item can have: flasks and charms 1 (magic), jewels 2, everything else 3
+local function isMagic(base) return base.type == "Flask" or base.type == "Charm" end
+local function affixLimit(base)
+	if isMagic(base) then return 1 end
+	return base.type == "Jewel" and 2 or 3
+end
+local function header(name) return isMagic(data.itemBasesByName[name][1]) and ("Rarity: MAGIC\n" .. name) or ("Rarity: RARE\nCrafted Item\n" .. name) end
 
 local function strip(s) return (tostring(s or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")) end
 
@@ -65,7 +71,7 @@ end
 local ilvl = math.max(1, math.min(100, tonumber(args.ilvl) or 82))
 
 -- A blank item of this base, for PoB's own spawn weight check
-local blank = new("Item"):Item("Rarity: RARE\nCrafted Item\n" .. baseName)
+local blank = new("Item"):Item(header(baseName))
 
 -- All modifiers this base can get, as { id = { mod, source } }
 local function modPool()
@@ -75,9 +81,15 @@ local function modPool()
 			pool[id] = { mod = mod, source = "natural" }
 		end
 	end
+	-- Desecrated modifiers as PoB's own crafting window picks them: by their tags, with the base's own weights
+	local function isDesecrated(mod)
+		for _, tag in ipairs(mod.modTags or {}) do
+			if tag == "ulaman_mod" or tag == "amanamu_mod" or tag == "kurgal_mod" or tag == "unveiled_mod" then return true end
+		end
+	end
 	for id, mod in pairs(data.itemMods.Desecrated or {}) do
-		if (mod.type == "Prefix" or mod.type == "Suffix") and not pool[id]
-			and blank:GetModSpawnWeight(mod, { breach_desecration = true }) > 0 then
+		if (mod.type == "Prefix" or mod.type == "Suffix") and not pool[id] and isDesecrated(mod)
+			and blank:GetModSpawnWeight(mod) > 0 then
 			pool[id] = { mod = mod, source = "desecrated" }
 		end
 	end
@@ -152,7 +164,7 @@ local function itemText(ids)
 	if base.implicit then
 		for line in base.implicit:gmatch("[^\n]+") do implicits[#implicits + 1] = itemLib.applyRange(line, roll) end
 	end
-	local t = { "Rarity: RARE", "Crafted Item", baseName, "Item Level: " .. ilvl, "Implicits: " .. #implicits }
+	local t = { header(baseName), "Item Level: " .. ilvl, "Implicits: " .. #implicits }
 	for _, l in ipairs(implicits) do t[#t + 1] = l end
 	for _, id in ipairs(ids) do
 		for _, l in ipairs(lines(pool[id].mod, roll)) do t[#t + 1] = l end
@@ -209,8 +221,31 @@ if item.type == "Jewel" then
 	end
 end
 
+-- Charms: three slots to choose from; flasks: life flasks go into Flask 1, mana flasks into Flask 2
+local choices = nil
+if item.type == "Charm" then
+	choices = {}
+	for i = 1, 3 do
+		local worn = C.equipped("Charm " .. i)
+		choices[#choices + 1] = { slot = "Charm " .. i, worn = worn and worn.name or nil }
+	end
+end
+
 local slots = {}
-if sockets then
+if choices then
+	local pick = nil
+	for _, ch in ipairs(choices) do
+		if ch.slot == args.slot then pick = ch.slot end
+	end
+	if not pick then
+		for _, ch in ipairs(choices) do
+			if not ch.worn and not pick then pick = ch.slot end
+		end
+	end
+	slots = { pick or "Charm 1" }
+elseif item.type == "Flask" then
+	slots = { item.base.subType == "Mana" and "Flask 2" or "Flask 1" }
+elseif sockets then
 	local pick = sockets[1]
 	for _, so in ipairs(sockets) do
 		if so.slot == args.slot then pick = so end
@@ -229,6 +264,33 @@ elseif item.type == "Shield" or item.type == "Quiver" or item.type == "Focus" or
 else slots = { item:GetPrimarySlot() } end
 local slot = slots[1]
 
+-- PoB only counts a flask or charm whose slot is switched on: calculate with it in use
+local forcedActive = false
+if item.type == "Flask" or item.type == "Charm" then
+	local sl = build.itemsTab.slots[slot]
+	if sl and not sl.active then sl.active = true; forcedActive = true end
+end
+
+-- Values of the flask or charm itself (recovery, duration, charges, effect)
+local function ownStats(it, s)
+	local f, ch = it and it.flaskData, it and it.charmData
+	if it and it.type == "Flask" and f then
+		if f.lifeTotal then s.FlaskLife = math.floor(f.lifeTotal + 0.5) end
+		if f.manaTotal then s.FlaskMana = math.floor(f.manaTotal + 0.5) end
+		s.FlaskDuration = f.duration
+		s.Charges = math.floor((f.chargesMax or 0) + 0.5)
+		s.ChargesUsed = f.chargesUsed
+		s.ItemEffect = f.effectInc
+		s.InstantPercent = f.instantPerc
+	elseif it and it.type == "Charm" and ch then
+		s.CharmDuration = ch.duration
+		s.Charges = math.floor((ch.chargesMax or 0) + 0.5)
+		s.ChargesUsed = ch.chargesUsed
+		s.ItemEffect = ch.effectInc
+	end
+	return s
+end
+
 local calc = build.calcsTab:GetMiscCalculator()
 local mainIdx, mainName = C.mainDamageGroup(calc)
 local function measure(it)
@@ -236,11 +298,12 @@ local function measure(it)
 	if not ok then return nil end
 	local s = C.stats(o)
 	s.DPS = math.floor((o.CombinedDPS or o.TotalDPS or 0) * 10 + 0.5) / 10
-	return s
+	return ownStats(it, s)
 end
 local now = calc({ mainSocketGroup = mainIdx })
 local equippedStats = C.stats(now)
 equippedStats.DPS = math.floor((now.CombinedDPS or now.TotalDPS or 0) * 10 + 0.5) / 10
+ownStats(C.equipped(slot), equippedStats)
 local craftedStats = measure(item)
 
 local unsupported = {}
@@ -254,6 +317,7 @@ end
 
 local result = {
 	base = baseName, ilvl = ilvl, slot = slot, slots = slots, roll = roll, limit = limit, sockets = sockets,
+	choices = choices, forcedActive = forcedActive, itemType = item.type,
 	pathPoints = addNodes and (function() local n = 0 for _ in pairs(addNodes) do n = n + 1 end return n end)() or 0,
 	mainSkill = mainName,
 	text = itemText(chosen),
