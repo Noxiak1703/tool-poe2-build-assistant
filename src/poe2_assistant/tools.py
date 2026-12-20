@@ -113,6 +113,42 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "passive_respec",
+            "description": "What every allocated passive is worth (loss when removed), which nodes PoB does not calculate "
+                           "(Ambush, Darkness, Stealth, Shades ...), the best reachable targets per point, and a respec "
+                           "suggestion that keeps the tree connected. Use for respec questions and full build reviews.",
+            "parameters": {"type": "object", "properties": {
+                "max_points": {"type": "integer", "description": "Longest path to a target in points (default 7)"}}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "stat_value",
+            "description": "What a modifier would add to this build (damage, EHP, mana balance), e.g. '+50 to maximum Life' "
+                           "or '10% increased Attack Speed'. Without lines a standard set of common stats is rated. "
+                           "Use to decide which stats to look for on items.",
+            "parameters": {"type": "object", "properties": {
+                "lines": {"type": "array", "items": {"type": "string"},
+                          "description": "Modifier lines in English game wording (optional)"}}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "compare_bases",
+            "description": "The same modifiers on every base type of a weapon or armour class, to pick the best base. "
+                           "Without lines the modifiers of the item worn in the slot are used.",
+            "parameters": {"type": "object", "properties": {
+                "slot": {"type": "string", "description": "Gear slot, e.g. 'Weapon 2'"},
+                "lines": {"type": "array", "items": {"type": "string"}, "description": "Modifier lines (optional)"},
+                "quality": {"type": "integer", "description": "Item quality (default 20)"}},
+                "required": ["slot"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "gem_options",
             "description": "Calculates in Path of Building how much each current support gem of a skill is worth, which "
                            "other support gems would add the most damage, and the best swap for the weakest support. "
@@ -305,6 +341,25 @@ def appraisal_summary(a: dict, comparison: dict) -> dict:
                 "modifier below the best tier its item level allows. Sell check: at least two top-tier modifiers but no "
                 "gain for you; prices are not known to the tool, the player checks them on the trade site. "
                 "Crafting gains assume a middle roll; chances are unknown (PoB has no roll weights).",
+    }
+
+
+def condense_respec(r: dict) -> dict:
+    if "error" in r:
+        return r
+    unmodeled = sorted({v["name"] for v in r.get("notCalculatedByPoB") or []})
+    return {
+        "main_skill": r.get("mainSkill"),
+        "least_valuable_allocated": [f"{v['name']}: DPS {v['dpsPercentIfRemoved']:+.1f} %, EHP {v['ehpPercentIfRemoved']:+.1f} % if removed"
+                                     + (f" ({v['points']} points with what hangs on it)" if v["points"] > 1 else "")
+                                     for v in r.get("leastValuable") or []],
+        "not_calculated_by_pob": unmodeled,
+        "best_targets_per_point": [f"{t['name']}: {t['points']} points, DPS {t['dpsPercent']:+.1f} %, EHP {t['ehpPercent']:+.1f} %"
+                                   for t in r.get("bestTargets") or []],
+        "respec_suggestion": r.get("respec"),
+        "note": "Nodes in not_calculated_by_pob show 0 % because PoB does not model their mechanic (Ambush, Darkness, "
+                "Stealth, Shades, High Alert, Impale). They are often the core of a build: never recommend removing them "
+                "for being worthless. The respec keeps the tree connected; quest reward nodes are not counted as points.",
     }
 
 
@@ -740,6 +795,17 @@ class Toolbox:
             if name == "evaluate_passive":
                 r = pob.passive_node(self.pob_path, self.build_xml, str(args.get("name") or ""), config=self.config)
                 return json.dumps(condense_passive_node(r), ensure_ascii=False)
+            if name == "passive_respec":
+                r = pob.passive_respec(self.pob_path, self.build_xml, int(args.get("max_points") or 7), config=self.config)
+                return json.dumps(condense_respec(r), ensure_ascii=False)
+            if name == "stat_value":
+                r = pob.stat_value(self.pob_path, self.build_xml, [str(x) for x in args.get("lines") or []], config=self.config)
+                return json.dumps(r, ensure_ascii=False)
+            if name == "compare_bases":
+                r = pob.craft(self.pob_path, self.build_xml, "bases_compare",
+                              {"slot": str(args.get("slot") or ""), "lines": [str(x) for x in args.get("lines") or []],
+                               "quality": int(args.get("quality") or 20)}, config=self.config)
+                return json.dumps(r, ensure_ascii=False)
             if name == "gem_level":
                 r = pob.gem_level(self.pob_path, self.build_xml, str(args.get("skill") or ""),
                                   int(args.get("up_to_level") or 0), config=self.config)

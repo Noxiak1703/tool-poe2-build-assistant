@@ -55,6 +55,64 @@ if mode == "bases" then
 	return
 end
 
+-- bases_compare: the same modifiers on every base of the item class in a slot, to pick the best base.
+-- args: { slot, lines = { ... } (empty: the explicit modifiers of the worn item), quality = 20 }
+if mode == "bases_compare" then
+	local slot = tostring(args.slot or "")
+	local worn = C.equipped(slot)
+	if not worn then
+		C.emit({ error = "No item is worn in " .. slot .. "." })
+		return
+	end
+	local lines = {}
+	for _, l in ipairs(args.lines or {}) do if tostring(l):match("%S") then lines[#lines + 1] = tostring(l) end end
+	local fromWorn = #lines == 0
+	if fromWorn then
+		-- the rolled values of the worn item, not its ranges
+		for _, ml in ipairs(worn.explicitModLines or {}) do
+			lines[#lines + 1] = itemLib.applyRange(ml.line, ml.range or 0.5, ml.valueScalar)
+		end
+	end
+	local quality = math.max(0, math.min(20, tonumber(args.quality) or 20))
+	local calc = build.calcsTab:GetMiscCalculator()
+	local mainIdx, mainName = C.mainDamageGroup(calc)
+	local now = calc({ mainSocketGroup = mainIdx })
+	local function dps(o) return o.CombinedDPS or o.TotalDPS or 0 end
+	local rows = {}
+	for name, same in pairs(data.itemBasesByName) do
+		local b = same[1]
+		if not b.hidden and b.type == worn.base.type and (b.subType == worn.base.subType) then
+			local t = { "Rarity: RARE", "Test", name, "Quality: " .. quality, "Item Level: 82" }
+			local impl = {}
+			for line in (b.implicit or ""):gmatch("[^\n]+") do impl[#impl + 1] = itemLib.applyRange(line, 1) end
+			t[#t + 1] = "Implicits: " .. #impl
+			for _, l in ipairs(impl) do t[#t + 1] = l end
+			for _, l in ipairs(lines) do t[#t + 1] = l end
+			local ok, item = pcall(function()
+				local it = new("Item"):Item(table.concat(t, "\n"))
+				it:NormaliseQuality(); it:BuildModList()
+				return it
+			end)
+			if ok and item and item.base then
+				local okc, o = pcall(calc, { repSlotName = slot, repItem = item, mainSocketGroup = mainIdx })
+				if okc and o then
+					rows[#rows + 1] = { base = name, level = b.req and b.req.level or 1, implicit = b.implicit and strip(b.implicit) or nil,
+						dpsPercent = math.floor((dps(o) / math.max(dps(now), 1e-9) - 1) * 1000 + 0.5) / 10,
+						ehpPercent = math.floor(((o.TotalEHP or 0) / math.max(now.TotalEHP or 1, 1e-9) - 1) * 1000 + 0.5) / 10,
+						physicalDps = item.weaponData and item.weaponData[1] and item.weaponData[1].PhysicalDPS
+							and math.floor(item.weaponData[1].PhysicalDPS * 10 + 0.5) / 10 or nil,
+						worn = name == worn.baseName, usableNow = (b.req and b.req.level or 1) <= (build.characterLevel or 100) }
+				end
+			end
+		end
+	end
+	table.sort(rows, function(a, b) return a.dpsPercent + a.ehpPercent > b.dpsPercent + b.ehpPercent end)
+	C.emit({ slot = slot, mainSkill = mainName, wornBase = worn.baseName, quality = quality, lines = lines,
+		linesFromWornItem = fromWorn, characterLevel = build.characterLevel, rows = rows,
+		note = "Gains compared with the item worn now; the same modifiers on each base, with the base's highest implicit roll." })
+	return
+end
+
 -- appraise: the pasted item decides base and item level
 local given = nil
 if mode == "appraise" then

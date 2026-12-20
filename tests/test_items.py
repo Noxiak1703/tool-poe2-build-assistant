@@ -78,6 +78,18 @@ class ExtractItems(unittest.TestCase):
         self.assertEqual(out["weakest_modifier"]["text"], "(c)")
         self.assertEqual(out["best_crafts"][0]["modifier"], "(d)")
 
+    def test_condense_respec_marks_unmodeled_nodes(self):
+        from poe2_assistant.tools import condense_respec
+        r = {"mainSkill": "Blade of Night",
+             "leastValuable": [{"name": "Accuracy", "dpsPercentIfRemoved": 0, "ehpPercentIfRemoved": 0, "points": 1}],
+             "notCalculatedByPoB": [{"name": "From the Shadows"}, {"name": "From the Shadows"}, {"name": "Shadewalk"}],
+             "bestTargets": [{"name": "Chakra of Thought", "points": 6, "dpsPercent": 14.9, "ehpPercent": 8.5}],
+             "respec": {"add": [{"name": "Chakra of Thought", "points": 6}]}}
+        out = condense_respec(r)
+        self.assertEqual(out["not_calculated_by_pob"], ["From the Shadows", "Shadewalk"])
+        self.assertIn("never recommend removing", out["note"])
+        self.assertTrue(out["best_targets_per_point"][0].startswith("Chakra of Thought: 6 points"))
+
     def test_trade_site_text(self):
         trade = ("Corruption Song\nCinquedea\nDagger\nPhysical Damage: 60-137\nCritical Hit Chance: 15.00%\n"
                  "Item Level: 64\nRequires: Level 61, 69 Dex, 49 Int\n76% increased Physical Damage\n"

@@ -188,6 +188,169 @@ elseif mode == "node" then
 		C.emit({ error = "No passive node named '" .. (POBTOOL_ARGS[3] or "") .. "' that can be allocated or is allocated. Use the exact name as shown in the passive tree." })
 		return
 	end
+elseif mode == "respec" then
+	-- What every allocated passive is worth, the best targets per point, and a respec that keeps the tree
+	-- connected. Quest reward nodes (free) and ascendancy nodes are left out. Nodes whose effect PoB does not
+	-- calculate (Ambush, Darkness, Stealth ...) are marked and never suggested for removal.
+	local maxPoints = tonumber(POBTOOL_ARGS[3]) or 7
+	local UNMODELED = { "ambush", "darkness", "high alert", "stealth", "shade", "impale" }
+	local function text(node)
+		return table.concat(node.sd or {}, " "):lower() .. " " .. (node.dn or ""):lower()
+	end
+	local function unmodeledWords(node)
+		local t, hit = text(node), {}
+		for _, w in ipairs(UNMODELED) do
+			if t:find(w, 1, true) then hit[#hit + 1] = w end
+		end
+		return hit
+	end
+	local function removable(node)
+		return node.alloc and not granted[node.id] and not node.ascendancyName and not node.isFreeAllocate
+			and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" and not C.isQuestNode(node)
+	end
+
+	-- 1. Value of each allocated node: loss when it (and what only hangs on it) is removed
+	local values, byId = {}, {}
+	for _, node in pairs(build.spec.nodes) do
+		if removable(node) then
+			local set, count = {}, 0
+			for _, d in ipairs(node.depends or { node }) do
+				if removable(d) then set[d] = true; count = count + 1 end
+			end
+			local m = measure({ removeNodes = set })
+			local words = unmodeledWords(node)
+			local ids = {}
+			for d in pairs(set) do ids[#ids + 1] = d.id end
+			local v = { id = node.id, name = node.dn, type = node.type, stats = node.sd, points = count, removes = ids,
+				leaf = count == 1, dpsPercentIfRemoved = round(pct(m.dps, base.dps)),
+				ehpPercentIfRemoved = round(pct(m.TotalEHP, base.TotalEHP)) }
+			if #words > 0 and math.abs(v.dpsPercentIfRemoved) < 0.05 and math.abs(v.ehpPercentIfRemoved) < 0.05 then
+				v.notCalculatedByPoB = words
+			end
+			values[#values + 1] = v
+			byId[node.id] = v
+		end
+	end
+	local function loss(v) return -(v.dpsPercentIfRemoved + v.ehpPercentIfRemoved) end
+	table.sort(values, function(a, b)
+		if loss(a) ~= loss(b) then return loss(a) < loss(b) end
+		return (a.name or "") < (b.name or "")
+	end)
+
+	-- 2. Best targets per point (notables and keystones up to maxPoints away, small nodes up to 2)
+	local targets, seenT = {}, {}
+	for _, node in pairs(build.spec.nodes) do
+		if isCandidate(node) and node.pathDist <= maxPoints and not seenT[node.modKey .. "|" .. node.pathDist]
+			and (node.type ~= "Normal" or node.pathDist <= 2) then
+			seenT[node.modKey .. "|" .. node.pathDist] = true
+			local r = evaluate(node, pathOverride(node), node.pathDist)
+			r.score = r.dpsPercentPerPoint + r.ehpPercentPerPoint
+			if r.score > 0 then targets[#targets + 1] = r end
+		end
+	end
+	table.sort(targets, function(a, b) return a.score > b.score end)
+
+	-- Connected? Every allocated tree node must reach the class start through allocated nodes
+	local function connected(removed, added)
+		local start
+		for _, n in pairs(build.spec.nodes) do
+			if n.type == "ClassStart" and n.alloc then start = n end
+		end
+		if not start then return true end
+		local function on(n)
+			if removed[n] then return false end
+			return (n.alloc or added[n]) and not n.ascendancyName and not n.isFreeAllocate and not C.isQuestNode(n)
+		end
+		local seen, queue = { [start] = true }, { start }
+		while #queue > 0 do
+			local n = table.remove(queue)
+			for _, o in ipairs(n.linked or {}) do
+				if not seen[o] and on(o) then seen[o] = true; queue[#queue + 1] = o end
+			end
+		end
+		for _, n in pairs(build.spec.nodes) do
+			if on(n) and n.type ~= "ClassStart" and not seen[n] then return false end
+		end
+		return true
+	end
+
+	-- 3. Respec: take the best targets and pay for each with the cheapest parts of the tree that PoB
+	-- calculates: single nodes or whole branches (a node with everything that only hangs on it), cheapest
+	-- per point first. Points left over from a branch pay for the next target.
+	local removed, added, plan = {}, {}, { remove = {}, add = {} }
+	local units = {}
+	for _, v in ipairs(values) do
+		if not v.notCalculatedByPoB and loss(v) / v.points < 0.6 then
+			local ok = true
+			for _, id in ipairs(v.removes) do
+				local n = build.spec.nodes[id]
+				local w = byId[id]
+				if w and w.notCalculatedByPoB then ok = false end  -- never cut off nodes PoB does not calculate
+				if n and n.type == "Keystone" then ok = false end
+			end
+			if ok then units[#units + 1] = v end
+		end
+	end
+	table.sort(units, function(a, b) return loss(a) / a.points < loss(b) / b.points end)
+	local unitNames = {}
+	for _, v in ipairs(units) do unitNames[v.name or ""] = true end
+	local free, ui = 0, 1
+	for _, t in ipairs(targets) do
+		if #plan.add >= 8 then break end
+		if unitNames[t.name or ""] then goto continue end  -- swapping a node for one of the same kind gains nothing
+		do
+			local node = build.spec.nodes[t.id]
+			local newOnPath = {}
+			for _, p in ipairs(node.path or {}) do if not added[p] then newOnPath[#newOnPath + 1] = p end end
+			local need = #newOnPath
+			local tryRemoved, tryFree, tryUi, pay = {}, free, ui, {}
+			for k in pairs(removed) do tryRemoved[k] = true end
+			while tryFree < need and tryUi <= #units do
+				local u = units[tryUi]
+				tryUi = tryUi + 1
+				local fresh = 0
+				for _, id in ipairs(u.removes) do
+					local n = build.spec.nodes[id]
+					if not tryRemoved[n] then tryRemoved[n] = true; fresh = fresh + 1 end
+				end
+				if fresh > 0 then tryFree = tryFree + fresh; pay[#pay + 1] = u.name .. (fresh > 1 and (" (" .. fresh .. " points)") or "") end
+			end
+			if need > 0 and tryFree >= need then
+				local tryAdded = {}
+				for k in pairs(added) do tryAdded[k] = true end
+				for _, p in ipairs(newOnPath) do tryAdded[p] = true end
+				local clash = false
+				for _, p in ipairs(newOnPath) do if tryRemoved[p] then clash = true end end
+				if not clash and connected(tryRemoved, tryAdded) then
+					removed, added, free, ui = tryRemoved, tryAdded, tryFree - need, tryUi
+					plan.add[#plan.add + 1] = { name = t.name, points = need }
+					for _, n in ipairs(pay) do plan.remove[#plan.remove + 1] = n end
+				end
+			end
+		end
+		::continue::
+	end
+	plan.pointsLeftOver = free
+	if #plan.add > 0 then
+		local o = calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added })
+		plan.dpsPercent = round(pct(o.CombinedDPS or o.TotalDPS or 0, base.dps))
+		plan.ehpPercent = round(pct(o.TotalEHP or 0, base.TotalEHP))
+		plan.resistances = { o.FireResist, o.ColdResist, o.LightningResist, o.ChaosResist }
+	end
+
+	local unmodeled = {}
+	for _, v in ipairs(values) do if v.notCalculatedByPoB then unmodeled[#unmodeled + 1] = v end end
+	local least = {}
+	for _, v in ipairs(values) do
+		if not v.notCalculatedByPoB and #least < 10 then least[#least + 1] = v end
+	end
+	result.allocatedEvaluated = #values
+	result.leastValuable = least
+	result.notCalculatedByPoB = unmodeled
+	result.bestTargets = {}
+	for i = 1, math.min(10, #targets) do result.bestTargets[i] = targets[i] end
+	result.respec = plan
+	result.maxPoints = maxPoints
 else
 	C.emit({ error = "Unknown mode: " .. tostring(mode) })
 	return

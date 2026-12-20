@@ -74,6 +74,11 @@ def passive_power(pob_path: str, build_xml: str, max_points: int = 4, config: st
     return run(pob_path, "passives.lua", os.path.abspath(build_xml), "power", str(max_points), config=config)
 
 
+def passive_respec(pob_path: str, build_xml: str, max_points: int = 7, config: str | None = None) -> dict:
+    """Value of every allocated passive, best targets per point and a connected respec."""
+    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "respec", str(max_points), timeout=600, config=config)
+
+
 def passive_node(pob_path: str, build_xml: str, name: str, config: str | None = None) -> dict:
     return run(pob_path, "passives.lua", os.path.abspath(build_xml), "node", name, config=config)
 
@@ -119,6 +124,13 @@ def import_character(pob_path: str, build_xml: str, character_json: str, out_xml
     """PoB's own character import into a copy of the build (no quest overlay)."""
     return run(pob_path, "import.lua", os.path.abspath(build_xml), os.path.abspath(character_json),
                os.path.abspath(out_xml), timeout=300)
+
+
+def stat_value(pob_path: str, build_xml: str, lines: list[str] | None = None, config: str | None = None) -> dict:
+    """What each modifier line would add to the build (empty: a standard set of common stats)."""
+    text = "\n".join(x.strip() for x in lines or [] if x.strip())
+    return _with_text_file(text, "poe2-stats-", lambda p: run(
+        pob_path, "stat_value.lua", os.path.abspath(build_xml), p, timeout=600, config=config))
 
 
 def quests(pob_path: str, build_xml: str, config: str | None = None) -> dict:
