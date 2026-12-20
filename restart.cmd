@@ -18,4 +18,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-call start.cmd
+rem In its own window, so the server keeps running when this was started without a console
+rem (e.g. from a script or a scheduled task) or when this window closes
+echo Starting the assistant in a new window.
+start "PoE2 Build Assistant" "%~dp0start.cmd"
