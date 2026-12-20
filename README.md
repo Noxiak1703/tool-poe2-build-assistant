@@ -96,6 +96,8 @@ Windows 10 or 11. Everything is set up automatically; nothing else needs to be i
    Import tab and log in to your Path of Exile account. The assistant uses this login to import characters.
 4. **Run `start.cmd`.** The assistant opens at http://127.0.0.1:8766. Press **+** next to the character list
    and import your character by its name in game.
+5. **After an update, run `restart.cmd`.** It stops the running assistant on port 8766 (only this tool's
+   Python, nothing else on that port), closes its `start.cmd` window and starts it again.
 
 Options: `setup.cmd -Model qwen3:14b` (another model), `-PobDev` (Path of Building's development branch with
 fixes that are not released yet; numbers can differ from the release), `-SkipOllama` (use an Ollama you set up yourself),
