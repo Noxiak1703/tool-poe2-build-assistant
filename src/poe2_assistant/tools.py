@@ -357,9 +357,11 @@ def condense_respec(r: dict) -> dict:
         "best_targets_per_point": [f"{t['name']}: {t['points']} points, DPS {t['dpsPercent']:+.1f} %, EHP {t['ehpPercent']:+.1f} %"
                                    for t in r.get("bestTargets") or []],
         "respec_suggestion": r.get("respec"),
+        "mana_balance_per_second": r.get("manaBalance"),
         "note": "Nodes in not_calculated_by_pob show 0 % because PoB does not model their mechanic (Ambush, Darkness, "
                 "Stealth, Shades, High Alert, Impale). They are often the core of a build: never recommend removing them "
-                "for being worthless. The respec keeps the tree connected; quest reward nodes are not counted as points.",
+                "for being worthless. The respec keeps the tree connected; quest reward nodes are not counted as points. "
+                "With a negative mana balance it does not remove nodes that would make the balance worse by more than 1 per second.",
     }
 
 

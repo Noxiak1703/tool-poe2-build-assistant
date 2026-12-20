@@ -18,7 +18,8 @@ local function round(v)
 end
 
 local KEYS = { "Life", "EnergyShield", "Mana", "TotalEHP", "Armour", "Evasion",
-	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int" }
+	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int",
+	"ManaPerSecondCost", "ManaRegenRecovery" }
 
 local function measure(override)
 	local opts = { mainSocketGroup = mainIdx }
@@ -194,16 +195,25 @@ elseif mode == "respec" then
 	-- calculate (Ambush, Darkness, Stealth ...) are marked and never suggested for removal.
 	local maxPoints = tonumber(POBTOOL_ARGS[3]) or 7
 	local UNMODELED = { "ambush", "darkness", "high alert", "stealth", "shade", "impale" }
-	local function text(node)
-		return table.concat(node.sd or {}, " "):lower() .. " " .. (node.dn or ""):lower()
-	end
+	-- Words of the node's modifier lines (not its name) that point to a mechanic PoB does not model;
+	-- "unparsed" if PoB could not turn such a line into a modifier at all
 	local function unmodeledWords(node)
-		local t, hit = text(node), {}
-		for _, w in ipairs(UNMODELED) do
-			if t:find(w, 1, true) then hit[#hit + 1] = w end
+		local hit, seen, unparsed = {}, {}, false
+		for i, line in ipairs(node.sd or {}) do
+			local l = line:lower()
+			for _, w in ipairs(UNMODELED) do
+				if l:find(w, 1, true) then
+					if not seen[w] then seen[w] = true; hit[#hit + 1] = w end
+					local mod = node.mods and node.mods[i]
+					if not mod or not mod.list or mod.extra or #mod.list == 0 then unparsed = true end
+				end
+			end
 		end
-		return hit
+		return hit, unparsed
 	end
+	-- Mana per second that is missing (cost minus regeneration); positive = the skill runs out of mana
+	local function gap(m) return (m.ManaPerSecondCost or 0) - (m.ManaRegenRecovery or 0) end
+	local baseGap = gap(base)
 	local function removable(node)
 		return node.alloc and not granted[node.id] and not node.ascendancyName and not node.isFreeAllocate
 			and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" and not C.isQuestNode(node)
@@ -218,13 +228,15 @@ elseif mode == "respec" then
 				if removable(d) then set[d] = true; count = count + 1 end
 			end
 			local m = measure({ removeNodes = set })
-			local words = unmodeledWords(node)
+			local words, unparsed = unmodeledWords(node)
 			local ids = {}
 			for d in pairs(set) do ids[#ids + 1] = d.id end
 			local v = { id = node.id, name = node.dn, type = node.type, stats = node.sd, points = count, removes = ids,
 				leaf = count == 1, dpsPercentIfRemoved = round(pct(m.dps, base.dps)),
-				ehpPercentIfRemoved = round(pct(m.TotalEHP, base.TotalEHP)) }
-			if #words > 0 and math.abs(v.dpsPercentIfRemoved) < 0.05 and math.abs(v.ehpPercentIfRemoved) < 0.05 then
+				ehpPercentIfRemoved = round(pct(m.TotalEHP, base.TotalEHP)),
+				manaGapChangeIfRemoved = round(gap(m) - baseGap) }
+			if #words > 0 and (unparsed or (math.abs(v.dpsPercentIfRemoved) < 0.05 and math.abs(v.ehpPercentIfRemoved) < 0.05
+				and math.abs(v.manaGapChangeIfRemoved) < 0.05)) then
 				v.notCalculatedByPoB = words
 			end
 			values[#values + 1] = v
@@ -279,8 +291,11 @@ elseif mode == "respec" then
 	-- per point first. Points left over from a branch pay for the next target.
 	local removed, added, plan = {}, {}, { remove = {}, add = {} }
 	local units = {}
+	-- With a negative mana balance, nodes that keep the skill running (regeneration, cost efficiency) only go
+	-- if the balance does not get worse by more than 1 mana per second
+	local manaShort = baseGap > 0
 	for _, v in ipairs(values) do
-		if not v.notCalculatedByPoB and loss(v) / v.points < 0.6 then
+		if not v.notCalculatedByPoB and loss(v) / v.points < 0.6 and not (manaShort and v.manaGapChangeIfRemoved > 1) then
 			local ok = true
 			for _, id in ipairs(v.removes) do
 				local n = build.spec.nodes[id]
@@ -321,7 +336,12 @@ elseif mode == "respec" then
 				for _, p in ipairs(newOnPath) do tryAdded[p] = true end
 				local clash = false
 				for _, p in ipairs(newOnPath) do if tryRemoved[p] then clash = true end end
-				if not clash and connected(tryRemoved, tryAdded) then
+				local manaOk = true
+				if manaShort and not clash then
+					local o = calc({ mainSocketGroup = mainIdx, removeNodes = tryRemoved, addNodes = tryAdded })
+					manaOk = gap(o) <= baseGap + 1
+				end
+				if not clash and manaOk and connected(tryRemoved, tryAdded) then
 					removed, added, free, ui = tryRemoved, tryAdded, tryFree - need, tryUi
 					plan.add[#plan.add + 1] = { name = t.name, points = need }
 					for _, n in ipairs(pay) do plan.remove[#plan.remove + 1] = n end
@@ -336,6 +356,7 @@ elseif mode == "respec" then
 		plan.dpsPercent = round(pct(o.CombinedDPS or o.TotalDPS or 0, base.dps))
 		plan.ehpPercent = round(pct(o.TotalEHP or 0, base.TotalEHP))
 		plan.resistances = { o.FireResist, o.ColdResist, o.LightningResist, o.ChaosResist }
+		plan.manaBalanceChange = round(baseGap - gap(o))
 	end
 
 	local unmodeled = {}
@@ -350,6 +371,7 @@ elseif mode == "respec" then
 	result.bestTargets = {}
 	for i = 1, math.min(10, #targets) do result.bestTargets[i] = targets[i] end
 	result.respec = plan
+	result.manaBalance = round(-baseGap)
 	result.maxPoints = maxPoints
 else
 	C.emit({ error = "Unknown mode: " .. tostring(mode) })
