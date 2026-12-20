@@ -96,6 +96,9 @@ const TRANSLATIONS = {
     "The build has changed since this entry was added ({what}). Its gain was calculated before; recalculate it.":
       "Der Build hat sich seit diesem Eintrag geändert ({what}). Der Gewinn wurde vorher berechnet; neu berechnen.",
     "passive points": "Passivpunkte",
+    "Calculated {date} against the current build ({item}): ": "Berechnet am {date} gegen den aktuellen Build ({item}): ",
+    "res after: {r}": "Res danach: {r}", "attributes missing: {a}": "Attribute fehlen: {a}",
+    "Older note: ": "Ältere Notiz: ", "Recalculate": "Neu berechnen", "Calculating…": "Rechne…",
     "Mana is short": "Mana reicht nicht", "{skill}: balance {b}/s, {s} spirit free": "{skill}: Bilanz {b}/s, {s} Geist frei",
     "Each support tried alone in every skill it fits: in a free socket, or instead of the support whose loss hurts the least.":
       "Jeder Support einzeln in jeder passenden Fertigkeit probiert: in einem freien Sockel oder statt des Supports, dessen Verlust am wenigsten kostet.",

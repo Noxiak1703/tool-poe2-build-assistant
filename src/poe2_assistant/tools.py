@@ -2,6 +2,7 @@
 
 Results are condensed (changes only, facts precomputed) so the model reads them reliably.
 """
+import datetime
 import json
 import os
 
@@ -206,6 +207,8 @@ TOOLS = [
                                                                "(reached when the stat is at least this). Not a percentage gain."},
                     "search_hints": {"type": "array", "items": {"type": "string"},
                                      "description": "What to look for when searching, e.g. filters for the trade site"},
+                    "test_item": {"type": "string", "description": "Optional: the example item text (as copied in game) the gain "
+                                                                     "was calculated with; then the entry can be recalculated later"},
                     "position": {"type": "integer", "description": "Place in the order (1 = first). Default: last"},
                 },
                 "required": ["title"],
@@ -230,9 +233,21 @@ TOOLS = [
                     "stat": {"type": "string"},
                     "target": {"type": "number"},
                     "search_hints": {"type": "array", "items": {"type": "string"}},
+                    "test_item": {"type": "string", "description": "Example item text for recalculate_plan_entry"},
                 },
                 "required": ["id"],
             },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "recalculate_plan_entry",
+            "description": "Compares a plan entry's test item with the CURRENT build and stores the new damage, EHP and "
+                           "resistance numbers on the entry. Use it when show_plan says the build has changed. Needs an "
+                           "entry with a slot and a test_item.",
+            "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "Entry id"}},
+                           "required": ["id"]},
         },
     },
     {
@@ -832,9 +847,32 @@ class Toolbox:
         return {"open": [e for e in entries if e["status"] == "open"],
                 "done": [e for e in entries if e["status"] == "done"]}
 
+    def recalculate_plan_entry(self, entry_id: int) -> dict:
+        """Compares the entry's test item with the current build; stores the result on the entry."""
+        p = Plan(self.character_dir)
+        e = p._find(entry_id)
+        if not e.get("slot") or not e.get("test_item"):
+            raise PlanError(f"Entry #{entry_id} has no slot or no test item, so it cannot be recalculated.")
+        r = condense_comparison(pob.compare_item(self.pob_path, self.build_xml, e["test_item"], e["slot"], config=self.config))
+        if "error" in r or not r.get("options"):
+            raise PlanError(f"The test item of entry #{entry_id} could not be compared: {r.get('error', 'no result')}")
+        o = r["options"][0]
+        res = {k: v.get("after") for k, v in (o.get("resistances") or {}).items()}
+        calc = {"at": datetime.datetime.now().isoformat(timespec="minutes"), "slot": o["slot"],
+                "test_item": r.get("item", {}).get("name"), "replaces": (o.get("replaces") or {}).get("name"),
+                "dpsPercent": o.get("main_skill_damage_percent") or 0, "ehpPercent": o.get("ehp_percent") or 0,
+                "mainSkill": r.get("main_skill"), "resistancesAfter": res,
+                "attributesMet": o.get("all_attribute_requirements_met"),
+                "missingAttributes": o.get("missing_attributes") or {},
+                "linesNotCalculated": r.get("lines_not_calculated") or []}
+        return p.set_calculation(entry_id, calc, self._equipment().get(e["slot"]))
+
     def _plan_run(self, name: str, args: dict) -> str:
         p = Plan(self.character_dir)
-        fields = {k: args.get(k) for k in ("slot", "reason", "gain", "stat", "target", "search_hints")}
+        if name == "recalculate_plan_entry":
+            e = self.recalculate_plan_entry(int(args.get("id", 0)))
+            return json.dumps({"recalculated": e, "plan": self._plan_view()}, ensure_ascii=False)
+        fields = {k: args.get(k) for k in ("slot", "reason", "gain", "stat", "target", "search_hints", "test_item")}
         if fields.get("stat") or fields.get("target") is not None:
             stats = self._current_stats()
             stat = fields.get("stat")
@@ -897,7 +935,7 @@ class Toolbox:
                 return json.dumps(w, ensure_ascii=False)
             if name == "show_plan":
                 return json.dumps(self._plan_view(), ensure_ascii=False)
-            if name in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):
+            if name in ("add_plan_entry", "update_plan_entry", "remove_plan_entry", "recalculate_plan_entry"):
                 return self._plan_run(name, args)
             if name == "compare_item":
                 mods = [str(m).strip() for m in (args.get("jewel_mods") or []) if str(m).strip()]

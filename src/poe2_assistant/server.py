@@ -235,7 +235,7 @@ def make_handler(app: App):
                         return pob.craft(c.cfg.pob_path, c.xml, "evaluate", args, config=tb.config)
                 if what == "plan":
                     op = body.pop("op", "")
-                    if op not in ("add_plan_entry", "update_plan_entry", "remove_plan_entry"):
+                    if op not in ("add_plan_entry", "update_plan_entry", "remove_plan_entry", "recalculate_plan_entry"):
                         raise ValueError(f"Unknown plan operation: {op}")
                     return json.loads(tb.run(op, body))
                 if what == "chat":

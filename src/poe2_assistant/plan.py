@@ -12,7 +12,7 @@ import os
 
 PLAN_JSON = "plan.json"
 PLAN_MD = "plan.md"
-FIELDS = ("title", "slot", "reason", "gain", "stat", "target", "search_hints")
+FIELDS = ("title", "slot", "reason", "gain", "stat", "target", "search_hints", "test_item")
 
 
 class PlanError(ValueError):
@@ -78,6 +78,15 @@ class Plan:
         self.save()
         return entry
 
+    def set_calculation(self, entry_id: int, calculation: dict, item_in_slot: str | None) -> dict:
+        """Result of comparing the entry's test item with the current build (replaces the old numbers)."""
+        entry = self._find(entry_id)
+        entry["calculation"] = calculation
+        if item_in_slot:
+            entry["item_in_slot"] = item_in_slot  # the item the calculation replaces
+        self.save()
+        return entry
+
     def remove(self, entry_id: int) -> dict:
         entry = self._find(entry_id)
         self.entries.remove(entry)
@@ -105,10 +114,11 @@ def progress(entry: dict, stats: dict) -> dict | None:
 WEAPON_SLOTS = ("Weapon 1", "Weapon 2")
 
 
-def _snapshot_at_add(entry: dict, history: list[dict]) -> dict | None:
-    """The build as it was when the entry was added. Older entries only have a date: then the first
-    snapshot of that day (before later changes that day), or the last one before it."""
-    at = entry.get("added_at")
+def _snapshot_at_add(entry: dict, history: list[dict], calculated: bool = False) -> dict | None:
+    """The build as it was when the entry was added (or, with calculated, when its numbers were last
+    calculated). Older entries only have a date: then the first snapshot of that day (before later
+    changes that day), or the last one before it."""
+    at = ((entry.get("calculation") or {}).get("at") if calculated else None) or entry.get("added_at")
     if at:
         before = [h for h in history if h["at"] <= at]
         return before[-1]["snapshot"] if before else None
@@ -146,14 +156,15 @@ def checks(entry: dict, equipment: dict, stats: dict, history: list[dict]) -> li
         if entry["status"] == "done" and not prog["reached"]:
             out.append({"kind": "targetNotReached", "stat": entry["stat"], "current": prog["current"], "target": prog["target"],
                         "text": f"marked done, but the target is not reached ({entry['stat']} {prog['current']} of {prog['target']})"})
+    snap = _snapshot_at_add(entry, history, calculated=True)
     if entry["status"] == "open" and snap and history:
         now = history[-1]["snapshot"]
         changed = [k for k in ("level", "points") if snap.get(k) != now.get(k)]
         slots = [s_ for s_ in sorted(set(snap.get("equipment", {})) | set(now.get("equipment", {})))
                  if snap.get("equipment", {}).get(s_) != now.get("equipment", {}).get(s_)]
         if changed or slots:
-            out.append({"kind": "buildChanged", "changed": changed, "slots": slots,
-                        "text": "the build has changed since the entry was added (" + ", ".join(changed + [f"{x} item" for x in slots])
+            out.append({"kind": "buildChanged", "changed": changed, "slots": slots, "canRecalculate": bool(entry.get("test_item")),
+                        "text": "the build has changed since the entry was added or calculated (" + ", ".join(changed + [f"{x} item" for x in slots])
                                 + "): its gain and reason were calculated before; recalculate before acting on them"})
     return out
 
@@ -167,9 +178,12 @@ def render_markdown(entries: list[dict]) -> str:
     for n, e in enumerate(open_entries, start=1):
         head = f"{n}. **{e['title']}**" + (f" ({e['slot']})" if e.get("slot") else "") + f" [#{e['id']}]"
         lines.append(head)
+        c = e.get("calculation")
+        if c:
+            lines.append(f"   - Calculated {c['at'][:10]} with the test item: DPS {c['dpsPercent']:+.1f} %, EHP {c['ehpPercent']:+.1f} %")
         for label, key in (("Gain", "gain"), ("Why", "reason")):
             if e.get(key):
-                lines.append(f"   - {label}: {e[key]}")
+                lines.append(f"   - {label}{' (older)' if c and key == 'gain' else ''}: {e[key]}")
         if e.get("stat"):
             lines.append(f"   - Target: {e['stat']} >= {e['target']}")
         for h in e.get("search_hints") or []:

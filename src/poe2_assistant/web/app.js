@@ -434,6 +434,7 @@ async function loadGems() {
 
 /* ---------- Plan ---------- */
 async function loadPlan() {
+  if (!S.char) return;  // no character chosen yet (the view is restored before the list has loaded)
   try { S.plan = await call(api("plan")); } catch (e) { S.plan = { error: e.message }; }
   if (S.view === "plan") renderPlan();
 }
@@ -459,15 +460,21 @@ function planEntry(e, i, done) {
   const p = e.progress;
   const prog = p && !p.error ? `<div class="progress"><span class="track"><span class="fill ${p.reached ? "ok" : ""}" style="width:${Math.max(0, Math.min(100, (p.current / p.target) * 100))}%"></span></span>` +
     `<span>${esc(t("{stat} {cur} of {target}", { stat: statName(e.stat), cur: fmt(p.current), target: fmt(p.target) }))}${p.reached ? t(" · reached") : ""}</span></div>` : "";
-  const meta = [e.gain && `${t("Gain: ")}<b>${esc(e.gain)}</b>`, e.reason && esc(e.reason)].filter(Boolean).join(" · ");
+  const c = e.calculation;
+  const calc = c ? `<div class="meta">${esc(t("Calculated {date} against the current build ({item}): ", { date: c.at.slice(0, 10), item: c.test_item || "" }))}` +
+    `<b class="${sign(c.dpsPercent)}">${pct(c.dpsPercent)} DPS</b> · <b class="${sign(c.ehpPercent)}">${pct(c.ehpPercent)} EHP</b>` +
+    (c.resistancesAfter ? ` · ${esc(t("res after: {r}", { r: ["Fire", "Cold", "Lightning", "Chaos"].filter((k) => c.resistancesAfter[k] != null).map((k) => `${t(k)} ${c.resistancesAfter[k]}`).join(" / ") }))}` : "") +
+    (c.attributesMet === false ? ` · <span class="neg">${esc(t("attributes missing: {a}", { a: Object.entries(c.missingAttributes || {}).map(([k, v]) => `${k} ${v}`).join(", ") }))}</span>` : "") + `</div>` : "";
+  const meta = [e.gain && `${c ? t("Older note: ") : t("Gain: ")}<b>${esc(e.gain)}</b>`, e.reason && esc(e.reason)].filter(Boolean).join(" · ");
   return `<div class="plan-entry"><span class="no">${done ? "" : i + 1}</span>` +
     `<div class="tt">${esc(e.title)}${e.slot ? `<span class="sub">${esc(t(e.slot))}</span>` : ""}</div>` +
     `<div class="acts">${done ? `<button class="btn small" data-op="open" data-id="${e.id}">${t("Reopen")}</button>` :
       `<button class="btn small" data-op="up" data-id="${e.id}" title="${t("Move up")}" ${i === 0 ? "disabled" : ""}>↑</button>` +
       `<button class="btn small" data-op="down" data-id="${e.id}" title="${t("Move down")}">↓</button>` +
+      (e.test_item && e.slot ? `<button class="btn small" data-op="recalc" data-id="${e.id}">${t("Recalculate")}</button>` : "") +
       `<button class="btn small" data-op="done" data-id="${e.id}">${t("Done")}</button>`}` +
       `<button class="btn small ghost danger-text" data-op="remove" data-id="${e.id}" title="${t("Delete")}">${t("Delete")}</button></div>` +
-    (meta ? `<div class="meta">${meta}</div>` : "") + prog + planChecks(e) +
+    calc + (meta ? `<div class="meta">${meta}</div>` : "") + prog + planChecks(e) +
     ((e.search_hints || []).length ? `<details><summary>${t("Search hints ({n})", { n: e.search_hints.length })}</summary><ul>${e.search_hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></details>` : "") +
     `</div>`;
 }
@@ -493,6 +500,7 @@ function renderPlan() {
   el.querySelectorAll("[data-op]").forEach((b) => (b.onclick = () => {
     const id = +b.dataset.id, idx = p.open.findIndex((e) => e.id === id);
     const op = b.dataset.op;
+    if (op === "recalc") { b.disabled = true; b.textContent = t("Calculating…"); planOp("recalculate_plan_entry", { id }); }
     if (op === "done") planOp("update_plan_entry", { id, status: "done" });
     if (op === "open") planOp("update_plan_entry", { id, status: "open" });
     if (op === "up") planOp("update_plan_entry", { id, position: idx });

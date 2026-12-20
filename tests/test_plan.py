@@ -185,6 +185,21 @@ class PlanChecks(unittest.TestCase):
         self.assertIn("buildChanged", kinds)
         self.assertEqual(c[-1]["slots"], ["Weapon 1", "Weapon 2"])
 
+    def test_recalculated_entry_is_measured_from_its_calculation(self):
+        e = {"id": 3, "status": "open", "slot": "Ring 1", "added": "2026-12-19",
+             "calculation": {"at": "2026-12-19T23:00"}}
+        self.assertEqual(checks(e, {"Ring 1": "Storm Twirl"}, {}, self.HIST), [])
+
+    def test_set_calculation_stores_result_and_item(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Plan(d)
+            p.add("Ring", slot="Ring 1", test_item="Rarity: Rare\nX\nPearl Ring")
+            p.set_calculation(1, {"at": "2026-12-20T12:00", "dpsPercent": -6.0, "ehpPercent": 3.8}, "Storm Twirl")
+            e = Plan(d).entries[0]
+            self.assertEqual(e["calculation"]["dpsPercent"], -6.0)
+            self.assertEqual(e["item_in_slot"], "Storm Twirl")
+            self.assertIn("Calculated 2026-12-20", open(os.path.join(d, "plan.md"), encoding="utf-8").read())
+
 
 if __name__ == "__main__":
     unittest.main()
