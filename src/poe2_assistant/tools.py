@@ -118,7 +118,11 @@ TOOLS = [
                            "(Ambush, Darkness, Stealth, Shades ...), the best reachable targets per point, and a respec "
                            "suggestion that keeps the tree connected. Use for respec questions and full build reviews.",
             "parameters": {"type": "object", "properties": {
-                "max_points": {"type": "integer", "description": "Longest path to a target in points (default 7)"}}},
+                "max_points": {"type": "integer", "description": "Longest path to a target in points (default 7)"},
+                "enemy": {"type": "string", "enum": ["map", "boss"], "description": "map (default): normal enemies; boss: bossing"},
+                "dps_weight": {"type": "number", "description": "Weight of damage (default 1)"},
+                "ehp_weight": {"type": "number", "description": "Weight of EHP (default 1)"},
+                "allow_ehp_loss": {"type": "boolean", "description": "Allow a lower EHP than now (default false)"}}},
         },
     },
     {
@@ -354,7 +358,10 @@ def condense_respec(r: dict) -> dict:
                                      + (f" ({v['points']} points with what hangs on it)" if v["points"] > 1 else "")
                                      for v in r.get("leastValuable") or []],
         "not_calculated_by_pob": unmodeled,
+        "rated_against": "normal enemies" if r.get("enemy") == "map" else "the build's own enemy settings (boss)",
         "best_targets_per_point": [f"{t['name']}: {t['points']} points, DPS {t['dpsPercent']:+.1f} %, EHP {t['ehpPercent']:+.1f} %"
+                                   + (f" (against a boss: DPS {t['bossDpsPercent']:+.1f} %)" if t.get("bossDpsPercent") is not None
+                                      and abs(t["bossDpsPercent"] - t["dpsPercent"]) >= 0.5 else "")
                                    + (" (only against rare and unique enemies)" if any("rare" in x.lower() and "unique" in x.lower() for x in t.get("stats") or []) else "")
                                    + (" (takes damage from mana first; with the mana balance below zero the EHP gain is "
                                       "not reliable, so it is left out of the respec)" if t.get("unreliableWithManaShortage") else "")
@@ -801,7 +808,10 @@ class Toolbox:
                 r = pob.passive_node(self.pob_path, self.build_xml, str(args.get("name") or ""), config=self.config)
                 return json.dumps(condense_passive_node(r), ensure_ascii=False)
             if name == "passive_respec":
-                r = pob.passive_respec(self.pob_path, self.build_xml, int(args.get("max_points") or 7), config=self.config)
+                r = pob.passive_respec(self.pob_path, self.build_xml, int(args.get("max_points") or 7),
+                                       enemy="boss" if args.get("enemy") == "boss" else "map",
+                                       dps_weight=float(args.get("dps_weight") or 1), ehp_weight=float(args.get("ehp_weight") or 1),
+                                       allow_ehp_loss=bool(args.get("allow_ehp_loss")), config=self.config)
                 return json.dumps(condense_respec(r), ensure_ascii=False)
             if name == "stat_value":
                 r = pob.stat_value(self.pob_path, self.build_xml, [str(x) for x in args.get("lines") or []], config=self.config)

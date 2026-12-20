@@ -74,9 +74,12 @@ def passive_power(pob_path: str, build_xml: str, max_points: int = 4, config: st
     return run(pob_path, "passives.lua", os.path.abspath(build_xml), "power", str(max_points), config=config)
 
 
-def passive_respec(pob_path: str, build_xml: str, max_points: int = 7, config: str | None = None) -> dict:
-    """Value of every allocated passive, best targets per point and a connected respec."""
-    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "respec", str(max_points), timeout=600, config=config)
+def passive_respec(pob_path: str, build_xml: str, max_points: int = 7, enemy: str = "map", dps_weight: float = 1,
+                   ehp_weight: float = 1, allow_ehp_loss: bool = False, config: str | None = None) -> dict:
+    """Value of every allocated passive, best targets per point and a connected respec.
+    enemy "map" rates against normal enemies, "boss" against the build's own enemy settings."""
+    return run(pob_path, "passives.lua", os.path.abspath(build_xml), "respec", str(max_points), enemy,
+               str(dps_weight), str(ehp_weight), "1" if allow_ehp_loss else "0", timeout=600, config=config)
 
 
 def passive_node(pob_path: str, build_xml: str, name: str, config: str | None = None) -> dict:

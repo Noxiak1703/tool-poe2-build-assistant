@@ -194,6 +194,32 @@ elseif mode == "respec" then
 	-- connected. Quest reward nodes (free) and ascendancy nodes are left out. Nodes whose effect PoB does not
 	-- calculate (Ambush, Darkness, Stealth ...) are marked and never suggested for removal.
 	local maxPoints = tonumber(POBTOOL_ARGS[3]) or 7
+	-- Arguments 4-7: enemy ("map" = normal enemies, "boss" = the build's own enemy settings), weight of damage,
+	-- weight of EHP, "1" to allow a lower EHP than now
+	local enemy = POBTOOL_ARGS[4] == "boss" and "boss" or "map"
+	local wDps = tonumber(POBTOOL_ARGS[5]) or 1
+	local wEhp = tonumber(POBTOOL_ARGS[6]) or 1
+	local allowEhpLoss = POBTOOL_ARGS[7] == "1"
+	-- Targets that only work against rare, unique or boss enemies would always win against a boss. By default the
+	-- respec is calculated against a normal enemy; the gain against the build's own enemy setting is shown as well.
+	local bossDps = {}
+	if enemy == "map" then
+		for _, node in pairs(build.spec.nodes) do
+			if isCandidate(node) and node.pathDist <= maxPoints and (node.type ~= "Normal" or node.pathDist <= 2) then
+				local m = measure(pathOverride(node))
+				bossDps[node.id] = round(pct(m.dps, base.dps))
+			end
+		end
+		local input = build.configTab.input
+		input.enemyIsBoss = "None"
+		input.conditionEnemyRareOrUnique = false
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		calc = build.calcsTab:GetMiscCalculator()
+		mainIdx = (C.mainDamageGroup(calc))
+		base = measure()
+	end
 	local UNMODELED = { "ambush", "darkness", "high alert", "stealth", "shade", "impale" }
 	-- Words of the node's modifier lines (not its name) that point to a mechanic PoB does not model;
 	-- "unparsed" if PoB could not turn such a line into a modifier at all
@@ -257,6 +283,7 @@ elseif mode == "respec" then
 			seenT[node.modKey .. "|" .. node.pathDist] = true
 			local r = evaluate(node, pathOverride(node), node.pathDist)
 			r.score = r.dpsPercentPerPoint + r.ehpPercentPerPoint
+			r.bossDpsPercent = bossDps[node.id]
 			if r.score > 0 then targets[#targets + 1] = r end
 		end
 	end
@@ -322,9 +349,15 @@ elseif mode == "respec" then
 		end
 	end
 
+	-- Score: weighted logarithms of the damage and EHP ratios (stable for large changes; 1:1 by default)
 	local function score(o)
-		return pct(o.CombinedDPS or o.TotalDPS or 0, base.dps) + pct(o.TotalEHP or 0, base.TotalEHP)
+		local d = (o.CombinedDPS or o.TotalDPS or 0) / math.max(base.dps, 1e-9)
+		local e = (o.TotalEHP or 0) / math.max(base.TotalEHP or 0, 1e-9)
+		if d <= 0 or e <= 0 then return -1e9 end
+		return 100 * (wDps * math.log(d) + wEhp * math.log(e))
 	end
+	-- EHP may not drop below today's unless allowed
+	local function ehpOk(o) return allowEhpLoss or (o.TotalEHP or 0) >= (base.TotalEHP or 0) - 0.5 end
 	local function run(removed, added)
 		return calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added })
 	end
@@ -371,7 +404,7 @@ elseif mode == "respec" then
 							for n in pairs(set) do if not n.alloc then ta[n] = true end end
 							local o = run(tr, ta)
 							local gain = (score(o) - score(current)) / cost
-							if gain > 0 and (not pickGain or gain > pickGain) and (not manaShort or gap(o) <= baseGap + 1)
+							if gain > 0 and (not pickGain or gain > pickGain) and (not manaShort or gap(o) <= baseGap + 1) and ehpOk(o)
 								and connected(tr, ta) then
 								pick, pickSet, pickCost, pickO, pickGain = t, { removed = tr, added = ta }, cost, o, gain
 							end
@@ -392,7 +425,7 @@ elseif mode == "respec" then
 			for _, c in ipairs(chosen) do cnames[#cnames + 1] = c.name end
 			tried[#tried + 1] = { k = k, freed = freed, pruned = names, added = cnames, left = free,
 				total = round(score(current)), connected = connected(removed, added), manaGap = round(gap(current)) }
-			if #chosen > 0 and connected(removed, added) and (not manaShort or gap(current) <= baseGap + 1) then
+			if #chosen > 0 and connected(removed, added) and (not manaShort or gap(current) <= baseGap + 1) and ehpOk(current) then
 				local total = score(current)
 				if total > 0 and (not best or total > best.total) then
 					best = { total = total, k = k, removeNames = names, add = chosen, o = current, free = free, removed = removed }
@@ -411,6 +444,7 @@ elseif mode == "respec" then
 		plan.ehpPercent = round(pct(o.TotalEHP or 0, base.TotalEHP))
 		plan.resistances = { o.FireResist, o.ColdResist, o.LightningResist, o.ChaosResist }
 		plan.manaBalanceChange = round(baseGap - gap(o))
+		plan.resistancesMissing = { o.MissingFireResist or 0, o.MissingColdResist or 0, o.MissingLightningResist or 0 }
 	end
 
 	local unmodeled = {}
@@ -427,6 +461,9 @@ elseif mode == "respec" then
 	result.respec = plan
 	result.manaBalance = round(-baseGap)
 	result.maxPoints = maxPoints
+	result.enemy = enemy
+	result.weights = { dps = wDps, ehp = wEhp }
+	result.allowEhpLoss = allowEhpLoss
 else
 	C.emit({ error = "Unknown mode: " .. tostring(mode) })
 	return
