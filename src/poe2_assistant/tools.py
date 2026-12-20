@@ -371,7 +371,10 @@ def condense_respec(r: dict) -> dict:
     unmodeled = sorted({v["name"] for v in r.get("notCalculatedByPoB") or []})
     return {
         "main_skill": r.get("mainSkill"),
-        "least_valuable_allocated": [f"{v['name']}: DPS {v['dpsPercentIfRemoved']:+.1f} %, EHP {v['ehpPercentIfRemoved']:+.1f} % if removed"
+        "least_valuable_allocated": [f"{v['name']}: DPS {v['dpsPercentIfRemoved']:+.1f} %, EHP {v['ehpPercentIfRemoved']:+.1f} %"
+                                     + (f", mana balance {-v['manaGapChangeIfRemoved']:+.1f}/s"
+                                        if abs(v.get("manaGapChangeIfRemoved") or 0) >= 0.05 else "")
+                                     + " if removed"
                                      + (f" ({v['points']} points with what hangs on it)" if v["points"] > 1 else "")
                                      for v in r.get("leastValuable") or []],
         "not_calculated_by_pob": unmodeled,
@@ -706,15 +709,25 @@ def mana_fixes(r: dict) -> dict:
             parts.append(f"mana leech {o['leechWhileHittingChange']:+.1f}/s, only while hitting")
         if o.get("lifeCostPerSecondChange"):
             parts.append(f"costs {o['lifeCostPerSecondChange']:+.1f} life per second instead")
+        if o.get("drainsLife"):
+            parts.append(f"MORE than the life regeneration of {r.get('lifeRegeneration')}/s, so life drains: not a real fix")
+        sw = o.get("orSwap")
         lines.append(f"{o['support']} (tier {o['tier']}) in {o['inSkill']}: " + ", ".join(parts)
                      + f"; damage {o['dpsPercent']:+.1f} %; spirit left {o['spiritLeft']:g}"
-                     + f"; needs a free support socket ({o['usedSupports']} supports in use there)")
+                     + f"; needs a free support socket ({o['usedSupports']} supports in use there)"
+                     + (f"; without a free socket it replaces {sw['replaces']}: damage {sw['dpsPercent']:+.1f} %"
+                        + (f", leech {sw['leechWhileHittingChange']:+.1f}/s while hitting" if sw.get("leechWhileHittingChange") else "")
+                        + (f", regeneration {sw['regenerationChange']:+.1f}/s" if sw.get("regenerationChange") else "")
+                        + (f", mana cost {sw['costChange']:+.1f}/s" if sw.get("costChange") else "")
+                        if sw else ""))
     return {
         "main_skill": r.get("mainSkill"), "spirit_free": r.get("spiritFree"),
         "balance_now": r.get("balance"), "leech_while_hitting_now": r.get("leechWhileHitting"),
         "supports_that_help": lines,
-        "note": "Each support is tried alone in each skill it fits. Regeneration counts all the time; leech only while "
-                "the skill hits. PoB does not know how many support sockets a skill has.",
+        "note": "Each support is tried alone in each skill it fits, added and as a swap for the current support whose "
+                "loss hurts the least. Regeneration counts all the time; leech only while the skill hits. PoB does not know "
+                "how many support sockets a skill gem has, so ask the player whether a socket is free. A swap with 0 % "
+                "damage can still lose an effect PoB does not rate by damage (e.g. duration or cooldown of a buff).",
     }
 
 

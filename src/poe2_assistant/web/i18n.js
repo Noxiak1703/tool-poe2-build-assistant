@@ -76,17 +76,19 @@ const TRANSLATIONS = {
       "Gerechnet mit regelmäßigen Crits, Boni für „kein kritischer Treffer in letzter Zeit“ fallen weg. PoB selbst zeigt mehr.",
     "Not in this number (PoB does not calculate it): {list}": "Nicht in dieser Zahl (PoB rechnet es nicht): {list}",
     "Ambush": "Hinterhalt (Ambush)", "Darkness": "Dunkelheit (Darkness)", "Shades": "Schatten (Shades)", "Stealth": "Tarnung (Stealth)",
-    "Jagged Edge shards": "Jagged-Edge-Splitter",
+    "Jagged Edge shards": "Jagged-Edge-Splitter", "High Alert": "Alarmbereitschaft (High Alert)", "Shadowcloak": "Shadowcloak",
+    "Glory": "Ruhm (Glory)", "Opening Blows": "Eröffnungsschläge (Opening Blows)",
     "Set by the assistant: {crit} % crit chance at {hits} hits per second, so a 4-second gap without a crit happens only {none} % of the time. PoB would otherwise count bonuses for 'no Critical Hit recently'.":
       "Vom Assistenten gesetzt: {crit} % Crit-Chance bei {hits} Treffern pro Sekunde, 4 Sekunden ohne Crit kommen nur in {none} % der Zeit vor. Sonst würde PoB Boni für „kein kritischer Treffer in letzter Zeit“ mitzählen.",
     "From the build's Configuration tab. Change them in PoB if they do not match how you play.":
       "Aus dem Configuration-Tab des Builds. Ändere sie in PoB, wenn sie nicht zu deiner Spielweise passen.",
     "Mana is short": "Mana reicht nicht", "{skill}: balance {b}/s, {s} spirit free": "{skill}: Bilanz {b}/s, {s} Geist frei",
-    "Each support tried alone in every skill it fits. It needs a free support socket there.":
-      "Jeder Support einzeln in jeder passenden Fertigkeit probiert. Dort braucht er einen freien Support-Sockel.",
+    "Each support tried alone in every skill it fits: in a free socket, or instead of the support whose loss hurts the least.":
+      "Jeder Support einzeln in jeder passenden Fertigkeit probiert: in einem freien Sockel oder statt des Supports, dessen Verlust am wenigsten kostet.",
     "regeneration {v}/s": "Regeneration {v}/s", "cost {v}/s": "Kosten {v}/s", "leech {v}/s while hitting": "Raub {v}/s beim Treffen",
     "pays {v} life/s instead": "kostet stattdessen {v} Leben/s", "in {skill}": "in {skill}", "{n} spirit left": "{n} Geist übrig",
-    "{n} supports in use": "{n} Supports belegt",
+    "{n} supports in use": "{n} Supports belegt", "more than your life regeneration": "mehr als deine Lebensregeneration",
+    "without a free socket: replaces {gem}, damage {d}": "ohne freien Sockel statt {gem}, Schaden {d}",
     "Check in game first": "Erst im Spiel prüfen",
     "These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.":
       "Diese Gems haben in PoBs Daten keine Stufe. Manche gibt es im Spiel nicht mehr (z. B. Bleed I–IV), andere nur als Drop. Such sie im Gemcutting-Fenster, bevor du mit ihnen planst.",

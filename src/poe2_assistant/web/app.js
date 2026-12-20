@@ -336,6 +336,22 @@ function gemSocketOptions(skill) {
 // Mana cost per second of the skill before and after a change (matters when mana runs short)
 const manaNote = (g, x) => (g.manaPerSecond != null && x.manaPerSecond != null && Math.abs(x.manaPerSecond - g.manaPerSecond) >= 0.5)
   ? ` · ${esc(t("mana {a} → {b}/s", { a: fmt(g.manaPerSecond, 1), b: fmt(x.manaPerSecond, 1) }))}` : "";
+function manaPanel(g) {
+  return (g.manaFixes && !g.manaFixes.error && (g.manaFixes.options || []).length ? `<section class="panel"><h2>${t("Mana is short")}<span class="sub">${esc(t("{skill}: balance {b}/s, {s} spirit free", { skill: g.manaFixes.mainSkill, b: fmt(g.manaFixes.balance, 1), s: fmt(g.manaFixes.spiritFree) }))}</span></h2>` +
+        `<div class="note" style="margin:0 0 8px">${t("Each support tried alone in every skill it fits: in a free socket, or instead of the support whose loss hurts the least.")}</div><div class="rows">` +
+        g.manaFixes.options.map((x) => {
+          const parts = [];
+          if (x.regenerationChange) parts.push(t("regeneration {v}/s", { v: fmt(x.regenerationChange, 1) }));
+          if (x.costChange) parts.push(t("cost {v}/s", { v: fmt(x.costChange, 1) }));
+          if (x.leechWhileHittingChange) parts.push(t("leech {v}/s while hitting", { v: fmt(x.leechWhileHittingChange, 1) }));
+          if (x.lifeCostPerSecondChange) parts.push(t("pays {v} life/s instead", { v: fmt(x.lifeCostPerSecondChange, 1) }));
+          if (x.drainsLife) parts.push(t("more than your life regeneration"));
+          return `<div class="row"><span class="n">${esc(x.support)} <span class="muted">${esc(t("in {skill}", { skill: x.inSkill }))}</span></span>` +
+            `<span class="v ${x.drainsLife ? "neg" : x.lifeCostPerSecondChange ? "warn-text" : "pos"}">${esc(parts.join(" · "))}</span>` +
+            `<span class="d">${t("tier {n}", { n: x.tier })} · ${esc(t("{n} spirit left", { n: fmt(x.spiritLeft) }))} · ${esc(t("{n} supports in use", { n: x.usedSupports }))}` +
+            (x.orSwap ? ` · ${esc(t("without a free socket: replaces {gem}, damage {d}", { gem: x.orSwap.replaces, d: pct(x.orSwap.dpsPercent) }))}` : "") + `</span></div>`;
+        }).join("") + `</div></section>` : "");
+}
 function renderGems() {
   const el = $("view-gems"), o = S.ov;
   const names = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
@@ -349,7 +365,7 @@ function renderGems() {
     `<span class="sub" style="align-self:end;padding-bottom:8px">${t("Takes about half a minute.")}</span></div></div></div>`;
   const g = S.gems;
   if (S.gemsBusy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Trying every compatible support in Path of Building…")}</div>`;
-  else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>`;
+  else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>` + (g.manaFixes ? `<div style="margin-top:14px">${manaPanel(g)}</div>` : "");
   else if (g) {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
     const combo = g.bestCombination;
@@ -373,18 +389,7 @@ function renderGems() {
         g.config.map((c) => `<div class="row"><span class="n">${esc(c.label)}` +
           (c.setByAssistant ? `<div class="note" style="margin:2px 0 0">${esc(t("Set by the assistant: {crit} % crit chance at {hits} hits per second, so a 4-second gap without a crit happens only {none} % of the time. PoB would otherwise count bonuses for 'no Critical Hit recently'.", { crit: c.setByAssistant.critChance, hits: c.setByAssistant.hitsPerSecond, none: c.setByAssistant.noCritIn4sPercent }))}</div>` : "") +
           `</span><span class="v muted" style="font-family:var(--ui)">${esc(String(c.value).split("\n")[0])}</span></div>`).join("") + `</div></section>` : "") +
-      (g.manaFixes && !g.manaFixes.error && (g.manaFixes.options || []).length ? `<section class="panel"><h2>${t("Mana is short")}<span class="sub">${esc(t("{skill}: balance {b}/s, {s} spirit free", { skill: g.manaFixes.mainSkill, b: fmt(g.manaFixes.balance, 1), s: fmt(g.manaFixes.spiritFree) }))}</span></h2>` +
-        `<div class="note" style="margin:0 0 8px">${t("Each support tried alone in every skill it fits. It needs a free support socket there.")}</div><div class="rows">` +
-        g.manaFixes.options.map((x) => {
-          const parts = [];
-          if (x.regenerationChange) parts.push(t("regeneration {v}/s", { v: fmt(x.regenerationChange, 1) }));
-          if (x.costChange) parts.push(t("cost {v}/s", { v: fmt(x.costChange, 1) }));
-          if (x.leechWhileHittingChange) parts.push(t("leech {v}/s while hitting", { v: fmt(x.leechWhileHittingChange, 1) }));
-          if (x.lifeCostPerSecondChange) parts.push(t("pays {v} life/s instead", { v: fmt(x.lifeCostPerSecondChange, 1) }));
-          return `<div class="row"><span class="n">${esc(x.support)} <span class="muted">${esc(t("in {skill}", { skill: x.inSkill }))}</span></span>` +
-            `<span class="v ${x.lifeCostPerSecondChange ? "warn-text" : "pos"}">${esc(parts.join(" · "))}</span>` +
-            `<span class="d">${t("tier {n}", { n: x.tier })} · ${esc(t("{n} spirit left", { n: fmt(x.spiritLeft) }))} · ${esc(t("{n} supports in use", { n: x.usedSupports }))}</span></div>`;
-        }).join("") + `</div></section>` : "") +
+      manaPanel(g) +
       ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>${t("Check in game first")}</h2>` +
         `<div class="warnbox">${t("These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.")}</div><div class="rows">` +
         g.unverifiedAvailability.map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v muted">${pct(x.dpsPercentIfAdded)}</span></div>`).join("") + `</div></section>` : "") +

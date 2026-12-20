@@ -252,11 +252,15 @@ class Assumptions(unittest.TestCase):
     def test_mana_fixes_mark_leech_and_life_cost(self):
         out = mana_fixes({"mainSkill": "Blade of Night", "spiritFree": 10, "balance": -34.1, "options": [
             {"support": "Lifetap", "tier": 2, "inSkill": "Blade of Night", "spiritLeft": 10, "regenerationChange": 0,
-             "costChange": -74.6, "leechWhileHittingChange": 0, "lifeCostPerSecondChange": 97.2, "dpsPercent": 0, "usedSupports": 4},
+             "costChange": -74.6, "leechWhileHittingChange": 0, "lifeCostPerSecondChange": 97.2, "dpsPercent": 0, "usedSupports": 4,
+             "drainsLife": True},
             {"support": "Mana Leech", "tier": 2, "inSkill": "Blade of Night", "spiritLeft": 10, "regenerationChange": 0,
-             "costChange": 0, "leechWhileHittingChange": 16.3, "lifeCostPerSecondChange": 0, "dpsPercent": 0, "usedSupports": 4}]})
+             "costChange": 0, "leechWhileHittingChange": 16.3, "lifeCostPerSecondChange": 0, "dpsPercent": 0, "usedSupports": 4,
+             "orSwap": {"replaces": "Close Combat II", "dpsPercent": -17.5, "leechWhileHittingChange": 13.5}}]})
         self.assertIn("life per second instead", out["supports_that_help"][0])
+        self.assertIn("life drains", out["supports_that_help"][0])
         self.assertIn("only while hitting", out["supports_that_help"][1])
+        self.assertIn("replaces Close Combat II: damage -17.5 %", out["supports_that_help"][1])
 
 
 if __name__ == "__main__":

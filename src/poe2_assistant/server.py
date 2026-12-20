@@ -189,7 +189,7 @@ def make_handler(app: App):
                     r = c.cached(f"gems:{skill}:{max_tier}:{extra}", lambda: pob.gem_options(
                         c.cfg.pob_path, c.xml, skill, 8, max_tier=max_tier, extra_sockets=extra, config=tb.config))
                     mana = (weak_spots(c.cached("overview", tb.overview)).get("mana") or {})
-                    if "error" not in r and mana.get("balance_without_leech", 0) < 0:
+                    if mana.get("balance_without_leech", 0) < 0:  # also for skills without damage (e.g. Clarity on a buff)
                         # Negative mana balance: also show supports that help it (Spirit, leech, regeneration)
                         r = {**r, "manaFixes": c.cached("mana", lambda: pob.mana_supports(c.cfg.pob_path, c.xml, config=tb.config))}
                     return r

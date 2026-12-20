@@ -308,6 +308,10 @@ M.MECHANICS = {
 	{ name = "Shades", words = { "shade" } },
 	{ name = "Stealth", words = { "stealth" }, setting = "conditionInStealth", settingLabel = "Are you in Stealth?" },
 	{ name = "Jagged Edge shards", words = { "in shards" } },
+	{ name = "High Alert", words = { "high alert" } },
+	{ name = "Shadowcloak", words = { "shadowcloak" } },
+	{ name = "Glory", words = { "glory" } },
+	{ name = "Opening Blows", words = { "opening blow" }, setting = "conditionOpeningBlow", settingLabel = "Is the hit an Opening Blow?" },
 }
 function M.uncalculatedMechanics(mainIdx, baseDps)
 	local texts = {}  -- { source, text }

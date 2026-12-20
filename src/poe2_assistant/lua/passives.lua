@@ -220,7 +220,7 @@ elseif mode == "respec" then
 		mainIdx = (C.mainDamageGroup(calc))
 		base = measure()
 	end
-	local UNMODELED = { "ambush", "darkness", "high alert", "stealth", "shade", "impale" }
+	local UNMODELED = { "ambush", "darkness", "high alert", "stealth", "shade", "impale", "shadowcloak", "glory", "in shards" }
 	-- Words of the node's modifier lines (not its name) that point to a mechanic PoB does not model;
 	-- "unparsed" if PoB could not turn such a line into a modifier at all
 	local function unmodeledWords(node)

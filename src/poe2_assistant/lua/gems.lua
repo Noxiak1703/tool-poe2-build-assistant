@@ -55,7 +55,8 @@ if mode == "mana" then
 		runCallback("OnFrame")
 		local o = build.calcsTab.mainOutput
 		return { dps = o.CombinedDPS or o.TotalDPS or 0, regen = o.ManaRegenRecovery or 0, cost = o.ManaPerSecondCost or 0,
-			leech = o.ManaLeechGainRate or 0, spirit = o.SpiritUnreserved or 0, life = o.LifePerSecondCost or 0 }
+			leech = o.ManaLeechGainRate or 0, spirit = o.SpiritUnreserved or 0, life = o.LifePerSecondCost or 0,
+			lifeRegen = o.LifeRegenRecovery or 0 }
 	end
 	local function r1(v) return math.floor(v * 10 + 0.5) / 10 end
 	local base = measure()
@@ -69,37 +70,59 @@ if mode == "mana" then
 			pool[#pool + 1] = gemData
 		end
 	end
+	local function newGem(gemData)
+		return { nameSpec = gemData.name, gemId = gemData.id, skillId = gemData.grantedEffectId,
+			level = gemData.naturalMaxLevel or 1, quality = 0, enabled = true,
+			enableGlobal1 = true, enableGlobal2 = false, count = 1,
+			statSet = { index = 1 }, statSetCalcs = { index = 1 }, corruptLevel = 0 }
+	end
+	-- Adds the support to the group (optionally with one current support switched off), measures, undoes
+	local function trial(g, gemData, disable)
+		table.insert(g.gemList, newGem(gemData))
+		if disable then disable.enabled = false end
+		build.skillsTab:ProcessSocketGroup(g)
+		local ok, m = pcall(measure)
+		table.remove(g.gemList)
+		if disable then disable.enabled = true end
+		build.skillsTab:ProcessSocketGroup(g)
+		return ok and m or nil
+	end
+	local function helps(m)
+		return m and m.spirit >= 0 and ((m.regen - base.regen) - (m.cost - base.cost) >= 1 or m.leech - base.leech >= 1)
+	end
+	local function dpsPct(m) return base.dps > 0 and r1((m.dps / base.dps - 1) * 100) or 0 end
 	for _, sg in ipairs(C.skillGroups()) do
 		local g = build.skillsTab.socketGroupList[sg.index]
 		local active = g.displaySkillList and g.displaySkillList[1]
-		local have = {}
+		local have, supports = {}, {}
 		for _, gem in ipairs(g.gemList or {}) do
 			if gem.gemData then have[gem.gemData.name] = true end
+			local ge = gem.gemData and gem.gemData.grantedEffect
+			if ge and ge.support and gem.enabled ~= false then supports[#supports + 1] = gem end
 		end
 		if active then
 			for _, gemData in ipairs(pool) do
 				if not have[gemData.name] and calcLib.canGrantedEffectSupportActiveSkill(gemData.grantedEffect, active) then
-					table.insert(g.gemList, {
-						nameSpec = gemData.name, gemId = gemData.id, skillId = gemData.grantedEffectId,
-						level = gemData.naturalMaxLevel or 1, quality = 0, enabled = true,
-						enableGlobal1 = true, enableGlobal2 = false, count = 1,
-						statSet = { index = 1 }, statSetCalcs = { index = 1 }, corruptLevel = 0 })
-					build.skillsTab:ProcessSocketGroup(g)
-					local ok, m = pcall(measure)
-					table.remove(g.gemList)
-					build.skillsTab:ProcessSocketGroup(g)
-					if ok and m.spirit >= 0 and base.dps > 0 then
-						local regenGain = m.regen - base.regen
-						local costChange = m.cost - base.cost
-						local leechGain = m.leech - base.leech
-						local dpsPct = (m.dps / base.dps - 1) * 100
-						if (regenGain - costChange >= 1 or leechGain >= 1) and dpsPct > -0.5 then
-							res[#res + 1] = { support = gemData.name, tier = gemData.Tier, inSkill = sg.name,
-								spiritLeft = r1(m.spirit), regenerationChange = r1(regenGain), costChange = r1(costChange),
-								leechWhileHittingChange = r1(leechGain), dpsPercent = r1(dpsPct),
-								lifeCostPerSecondChange = r1(m.life - base.life),
-								usedSupports = #(sg.gems) - 1 }
+					local m = trial(g, gemData)
+					if helps(m) and dpsPct(m) > -0.5 then
+						local e = { support = gemData.name, tier = gemData.Tier, inSkill = sg.name,
+							spiritLeft = r1(m.spirit), regenerationChange = r1(m.regen - base.regen), costChange = r1(m.cost - base.cost),
+							leechWhileHittingChange = r1(m.leech - base.leech), dpsPercent = dpsPct(m),
+							lifeCostPerSecondChange = r1(m.life - base.life), usedSupports = #supports }
+						-- Paying with life faster than it regenerates drains life
+						e.drainsLife = e.lifeCostPerSecondChange > 0 and e.lifeCostPerSecondChange > base.lifeRegen or nil
+						-- If no socket is free: the current support whose replacement costs the least damage
+						local bestSwap
+						for _, cur in ipairs(supports) do
+							local sm = trial(g, gemData, cur)
+							if helps(sm) and (not bestSwap or sm.dps > bestSwap.dps) then
+								bestSwap = { replaces = cur.nameSpec, dps = sm.dps, dpsPercent = dpsPct(sm),
+									regenerationChange = r1(sm.regen - base.regen), costChange = r1(sm.cost - base.cost),
+									leechWhileHittingChange = r1(sm.leech - base.leech) }
+							end
 						end
+						if bestSwap then bestSwap.dps = nil; e.orSwap = bestSwap end
+						res[#res + 1] = e
 					end
 				end
 			end
@@ -110,9 +133,11 @@ if mode == "mana" then
 		C.emit({ error = "Internal check failed: the trial supports were not undone." })
 		return
 	end
+	-- Supports that drain life go last; the rest by their gain in regeneration minus cost
 	table.sort(res, function(a, b)
+		if (a.drainsLife or false) ~= (b.drainsLife or false) then return not a.drainsLife end
 		return (a.regenerationChange - a.costChange) > (b.regenerationChange - b.costChange) end)
-	C.emit({ mainSkill = mainName, spiritFree = r1(base.spirit), regeneration = r1(base.regen), cost = r1(base.cost),
+	C.emit({ mainSkill = mainName, spiritFree = r1(base.spirit), lifeRegeneration = r1(base.lifeRegen), regeneration = r1(base.regen), cost = r1(base.cost),
 		leechWhileHitting = r1(base.leech), balance = r1(base.regen - base.cost), options = res })
 	return
 end
