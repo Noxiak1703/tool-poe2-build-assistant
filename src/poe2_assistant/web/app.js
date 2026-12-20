@@ -338,6 +338,8 @@ function gemSocketOptions(skill) {
 // Mana cost per second of the skill before and after a change (matters when mana runs short)
 const manaNote = (g, x) => (g.manaPerSecond != null && x.manaPerSecond != null && Math.abs(x.manaPerSecond - g.manaPerSecond) >= 0.5)
   ? ` · ${esc(t("mana {a} → {b}/s", { a: fmt(g.manaPerSecond, 1), b: fmt(x.manaPerSecond, 1) }))}` : "";
+// Gem text PoB does not calculate (unmappedStats from the Lua side)
+const ncText = (nc) => ((nc.lines || []).filter((l) => l.trim()).join("; ") || (nc.ids || []).join(", "));
 function manaPanel(g) {
   return (g.manaFixes && !g.manaFixes.error && (g.manaFixes.options || []).length ? `<section class="panel"><h2>${t("Mana is short")}<span class="sub">${esc(t("{skill}: balance {b}/s, {s} spirit free", { skill: g.manaFixes.mainSkill, b: fmt(g.manaFixes.balance, 1), s: fmt(g.manaFixes.spiritFree) }))}</span></h2>` +
         `<div class="note" style="margin:0 0 8px">${t("Each support tried alone in every skill it fits: in a free socket, or instead of the support whose loss hurts the least.")}</div><div class="rows">` +
@@ -395,10 +397,10 @@ function renderGems() {
       `<div class="note">${t("Calculated together: each support on top of the ones before it. PoB does not know how many sockets your gem has.")}</div></section>`;
     html += `<div class="grid same-height">` +   // fixed order: current supports, swaps, additions; then settings
       `<section class="panel"><h2>${t("Current supports")}<span class="sub">${esc(g.skill)} · ${fmt(g.dps)} DPS</span></h2><div class="rows">` +
-        (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${Math.abs(x.dpsPercentIfRemoved) < 0.05 ? "warn-text" : ""}">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${Math.abs(x.dpsPercentIfRemoved) < 0.05 ? t("adds no damage in PoB") : t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
+        (g.currentSupports || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.notCalculated ? "muted" : Math.abs(x.dpsPercentIfRemoved) < 0.05 ? "warn-text" : ""}">${fmt(-x.dpsPercentIfRemoved, 1)}\u202f%</span><span class="d">${x.notCalculated ? esc(t("incomplete: PoB does not calculate {what}", { what: ncText(x.notCalculated) })) : Math.abs(x.dpsPercentIfRemoved) < 0.05 ? t("adds no damage in PoB") : t("of the damage is lost without it")}</span></div>`).join("") + `</div></section>` +
       `<section class="panel"><h2>${t("Best swaps")}</h2><div class="rows">` +
         (swaps.length ? swaps.map((x) => `<div class="row"><span class="n">${esc(x.add)} <span class="muted">${esc(t("for {gem}", { gem: x.remove }))}</span></span>` +
-          `<span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercent)}</span><span class="d">${t("tier {n}", { n: x.tier })}${manaNote(g, x)}${usageNote(x)}</span></div>`).join("")
+          `<span class="v ${x.usageCondition || x.removedNotCalculated ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercent)}</span><span class="d">${t("tier {n}", { n: x.tier })}${manaNote(g, x)}${usageNote(x)}${x.removedNotCalculated ? ` · ${esc(t("loses what PoB does not calculate: {what}", { what: ncText(x.removedNotCalculated) }))}` : ""}</span></div>`).join("")
           : `<div class="empty">${t("No swap gains damage.")}</div>`) + `</div></section>` +
       `<section class="panel"><h2>${t("Add if you have a free socket")}</h2><div class="rows">` +
         (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercentIfAdded)}</span>` +
@@ -440,6 +442,19 @@ async function planOp(op, args) {
   catch (e) { alert(e.message); }
   renderPlan();
 }
+// Reasons to look at an entry again (checked against the current build on the server)
+function planChecks(e) {
+  const words = (c) => {
+    if (c.kind === "doneButStillThere") return t("Marked done, but {slot} still holds {item}.", { slot: t(c.slot), item: c.item });
+    if (c.kind === "itemReplaced") return t("{item} is no longer in {slot}: already done, or still needed?", { item: c.item, slot: t(c.slot) });
+    if (c.kind === "targetReached") return t("Target reached: {stat} {cur} of {target}. Mark it done?", { stat: statName(c.stat), cur: fmt(c.current), target: fmt(c.target) });
+    if (c.kind === "targetNotReached") return t("Marked done, but {stat} is {cur} of {target}.", { stat: statName(c.stat), cur: fmt(c.current), target: fmt(c.target) });
+    if (c.kind === "buildChanged") return t("The build has changed since this entry was added ({what}). Its gain was calculated before; recalculate it.",
+      { what: c.changed.map((k) => t(k === "level" ? "Level" : "passive points")).concat(c.slots.map((x) => t(x))).join(", ") });
+    return c.text;
+  };
+  return (e.checks || []).length ? `<div class="checks">` + e.checks.map((c) => `<div class="fact"><span class="dot warn"></span><span>${esc(words(c))}</span></div>`).join("") + `</div>` : "";
+}
 function planEntry(e, i, done) {
   const p = e.progress;
   const prog = p && !p.error ? `<div class="progress"><span class="track"><span class="fill ${p.reached ? "ok" : ""}" style="width:${Math.max(0, Math.min(100, (p.current / p.target) * 100))}%"></span></span>` +
@@ -452,7 +467,7 @@ function planEntry(e, i, done) {
       `<button class="btn small" data-op="down" data-id="${e.id}" title="${t("Move down")}">↓</button>` +
       `<button class="btn small" data-op="done" data-id="${e.id}">${t("Done")}</button>`}` +
       `<button class="btn small ghost danger-text" data-op="remove" data-id="${e.id}" title="${t("Delete")}">${t("Delete")}</button></div>` +
-    (meta ? `<div class="meta">${meta}</div>` : "") + prog +
+    (meta ? `<div class="meta">${meta}</div>` : "") + prog + planChecks(e) +
     ((e.search_hints || []).length ? `<details><summary>${t("Search hints ({n})", { n: e.search_hints.length })}</summary><ul>${e.search_hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></details>` : "") +
     `</div>`;
 }

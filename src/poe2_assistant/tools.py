@@ -5,8 +5,8 @@ Results are condensed (changes only, facts precomputed) so the model reads them 
 import json
 import os
 
-from . import pob
-from .plan import Plan, PlanError, progress
+from . import history, pob
+from .plan import Plan, PlanError, checks as plan_checks, progress
 
 TOOLS = [
     {
@@ -595,12 +595,20 @@ def condense_utility_supports(r: dict) -> dict:
         "skill": r.get("skill"),
         "deals_no_damage": True,
         "current_supports": [f"{c['name']}: applies to {', '.join(c['appliesTo']) or 'NOTHING (PoB does not apply it here)'}"
+                             + (f"; PoB does not calculate: {_not_calculated(c['notCalculated'])}" if c.get("notCalculated") else "")
                              for c in r.get("currentSupports") or []],
         "allowed_supports_by_part": by_part,
         "note": "PoB cannot rate these supports by damage. Describe what they do only from their gem text (call gem_options "
                 "for a damaging skill, or ask the player to read the gem in game); do not rank them by guesswork. A part such "
                 "as a triggered attack can be supported even if the skill itself deals no damage.",
     }
+
+
+def _not_calculated(nc: dict | None) -> str:
+    """Gem text PoB does not calculate (from common.lua unmappedStats)."""
+    if not nc:
+        return ""
+    return "; ".join(l for l in nc.get("lines") or [] if l.strip()) or ", ".join(nc.get("ids") or [])
 
 
 def condense_gems(r: dict, mana_regen: float | None = None, supports_per_skill: dict | None = None) -> dict:
@@ -620,6 +628,8 @@ def condense_gems(r: dict, mana_regen: float | None = None, supports_per_skill: 
 
     def add_line(c: dict) -> str:
         line = f"{c['name']} (tier {c['tier']}): DPS {c['dpsPercentIfAdded']:+.1f} % if added (needs a free support socket){mana(c)}"
+        if c.get("notCalculated"):
+            line += f"; PoB does not calculate part of it: {_not_calculated(c['notCalculated'])}"
         if c.get("replacesSameFamily"):
             line += f"; same gem family as {c['replacesSameFamily']}, so it would replace it"
         if c.get("usedInOtherSkills"):
@@ -631,8 +641,12 @@ def condense_gems(r: dict, mana_regen: float | None = None, supports_per_skill: 
         "dps": r.get("dps"),
         "current_supports": [f"{s['name']}: worth {-s['dpsPercentIfRemoved']:.1f} % DPS (lost if removed)"
                              + (" - adds no damage in PoB" if abs(s['dpsPercentIfRemoved']) < 0.05 else "")
+                             + (f" - PoB does NOT calculate part of it ({_not_calculated(s['notCalculated'])}), so this value "
+                                "is incomplete; never suggest removing it for damage alone" if s.get("notCalculated") else "")
                              for s in r.get("currentSupports") or []],
         "best_swaps": [f"Replace {s['remove']} with {s['add']} (tier {s['tier']}): DPS {s['dpsPercent']:+.1f} %{mana(s)}"
+                       + (f" - but {s['remove']} also does what PoB does not calculate ({_not_calculated(s['removedNotCalculated'])}): "
+                          "that would be lost" if s.get("removedNotCalculated") else "")
                        + _usage_warning(s)
                        for s in r.get("bestSwaps") or [] if s["dpsPercent"] > 0],  # swaps that lose damage are no option
         **({"best_combination": {
@@ -796,15 +810,24 @@ class Toolbox:
         stats["MainSkillDPS"] = ov.get("main_damage_skill_dps")
         return stats
 
+    def _equipment(self) -> dict:
+        return {e["slot"]: e["item"]["name"] for e in self.overview().get("equipment") or []}
+
     def _plan_view(self) -> dict:
         p = Plan(self.character_dir)
         stats = self._current_stats()
+        equipment = self._equipment()
+        hist = history.load(self.character_dir)
         entries = []
         for e in p.entries:
             v = dict(e)
             prog = progress(e, stats)
             if prog:
                 v["progress"] = prog
+            c = plan_checks(e, equipment, stats, hist)
+            if c:
+                v["please_check"] = [x["text"] for x in c]
+                v["checks"] = c  # structured, for the UI
             entries.append(v)
         return {"open": [e for e in entries if e["status"] == "open"],
                 "done": [e for e in entries if e["status"] == "done"]}
@@ -830,7 +853,9 @@ class Toolbox:
                                 f"The target must be an absolute value above the current one. "
                                 f"For a percentage gain, put it in 'gain' and leave out stat and target.")
         if name == "add_plan_entry":
-            e = p.add(str(args.get("title") or ""), args.get("position"), **fields)
+            slot = fields.get("slot")
+            e = p.add(str(args.get("title") or ""), args.get("position"),
+                      item_in_slot=self._equipment().get(slot) if slot else None, **fields)
             return json.dumps({"added": e, "plan": self._plan_view()}, ensure_ascii=False)
         if name == "update_plan_entry":
             e = p.update(int(args.get("id", 0)), args.get("position"), args.get("status"),
@@ -858,7 +883,10 @@ class Toolbox:
             if name == "find_weak_spots":
                 w = weak_spots(self.overview())
                 z = pob.supports_without_damage(self.pob_path, self.build_xml, config=self.config)
-                w["supports_without_damage_effect"] = [f"{x['support']} in {x['skill']}" for x in z.get("supportsWithoutDamage") or []]
+                w["supports_without_damage_effect"] = [f"{x['support']} in {x['skill']}"
+                                                     + (f" (does what PoB does not calculate: {_not_calculated(x['notCalculated'])})"
+                                                        if x.get("notCalculated") else "")
+                                                     for x in z.get("supportsWithoutDamage") or []]
                 w["supports_note"] = ("These supports add no damage in PoB. They may still do something PoB does not "
                                       "count; check with gem_options for that skill before replacing them.")
                 if z.get("supportsNotApplying"):

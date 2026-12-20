@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from poe2_assistant.plan import Plan, PlanError, progress  # noqa: E402
+from poe2_assistant.plan import Plan, PlanError, checks, progress  # noqa: E402
 from poe2_assistant.tools import Toolbox, weak_spots  # noqa: E402
 
 
@@ -157,6 +157,33 @@ class PlanTools(unittest.TestCase):
         out = self.run_tool("update_plan_entry", id=1, status="done")
         self.assertEqual([e["title"] for e in out["plan"]["done"]], ["A"])
         self.assertEqual(out["plan"]["open"], [])
+
+
+class PlanChecks(unittest.TestCase):
+    HIST = [
+        {"at": "2026-12-19T13:29", "snapshot": {"level": 64, "points": 70, "equipment": {
+            "Weapon 1": "Apocalypse Etcher", "Weapon 2": "Ghoul Skewer", "Ring 1": "Storm Twirl"}}},
+        {"at": "2026-12-19T22:22", "snapshot": {"level": 64, "points": 70, "equipment": {
+            "Weapon 1": "Empyrean Needle", "Weapon 2": "Beast Barb", "Ring 1": "Storm Twirl"}}},
+    ]
+
+    def test_swapped_hands_do_not_count_as_still_there(self):
+        e = {"id": 1, "status": "done", "slot": "Weapon 2", "added": "2026-12-19"}
+        eq = {"Weapon 1": "Empyrean Needle", "Weapon 2": "Beast Barb"}
+        self.assertEqual(checks(e, eq, {}, self.HIST), [])
+
+    def test_done_but_item_still_equipped(self):
+        e = {"id": 1, "status": "done", "slot": "Ring 1", "added": "2026-12-19"}
+        c = checks(e, {"Ring 1": "Storm Twirl"}, {}, self.HIST)
+        self.assertEqual(c[0]["kind"], "doneButStillThere")
+
+    def test_open_entry_after_build_change(self):
+        e = {"id": 3, "status": "open", "slot": "Ring 1", "added": "2026-12-19", "stat": "ColdResist", "target": 75}
+        c = checks(e, {"Ring 1": "Storm Twirl"}, {"ColdResist": 75}, self.HIST)
+        kinds = [x["kind"] for x in c]
+        self.assertIn("targetReached", kinds)
+        self.assertIn("buildChanged", kinds)
+        self.assertEqual(c[-1]["slots"], ["Weapon 1", "Weapon 2"])
 
 
 if __name__ == "__main__":

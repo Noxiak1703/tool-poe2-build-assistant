@@ -44,10 +44,13 @@ class Plan:
         pos = min(max(int(position), 1), len(self.entries) + 1)
         self.entries.insert(pos - 1, entry)
 
-    def add(self, title: str, position: int | None = None, **fields) -> dict:
+    def add(self, title: str, position: int | None = None, item_in_slot: str | None = None, **fields) -> dict:
         if not title or not title.strip():
             raise PlanError("A plan entry needs a title.")
-        entry = {"id": self.next_id, "title": title.strip(), "status": "open", "added": _today()}
+        entry = {"id": self.next_id, "title": title.strip(), "status": "open", "added": _today(),
+                 "added_at": datetime.datetime.now().isoformat(timespec="minutes")}
+        if item_in_slot:
+            entry["item_in_slot"] = item_in_slot  # the item the entry means to replace
         entry.update({k: v for k, v in fields.items() if k in FIELDS and v not in (None, "", [])})
         self.next_id += 1
         self.entries.append(entry)
@@ -97,6 +100,62 @@ def progress(entry: dict, stats: dict) -> dict | None:
         return {"error": f"Stat '{stat}' is not in the build overview."}
     current = stats[stat]
     return {"current": current, "target": target, "reached": current >= target}
+
+
+WEAPON_SLOTS = ("Weapon 1", "Weapon 2")
+
+
+def _snapshot_at_add(entry: dict, history: list[dict]) -> dict | None:
+    """The build as it was when the entry was added. Older entries only have a date: then the first
+    snapshot of that day (before later changes that day), or the last one before it."""
+    at = entry.get("added_at")
+    if at:
+        before = [h for h in history if h["at"] <= at]
+        return before[-1]["snapshot"] if before else None
+    day = entry.get("added") or ""
+    same_day = [h for h in history if h["at"][:10] == day]
+    if same_day:
+        return same_day[0]["snapshot"]
+    before = [h for h in history if h["at"][:10] < day]
+    return before[-1]["snapshot"] if before else None
+
+
+def checks(entry: dict, equipment: dict, stats: dict, history: list[dict]) -> list[dict]:
+    """Reasons to look at an entry again, measured against the current build (empty if none).
+    Each has a "kind" with its values (the UI words them) and an English "text"."""
+    out = []
+    snap = _snapshot_at_add(entry, history)
+    slot = entry.get("slot")
+    original = entry.get("item_in_slot") or (snap or {}).get("equipment", {}).get(slot) if slot else None
+    if slot and original:
+        # Dual wielding: the item counts as still there if it is in either weapon slot (hands can be swapped)
+        where = WEAPON_SLOTS if slot in WEAPON_SLOTS else (slot,)
+        still = any(equipment.get(s_) == original for s_ in where)
+        if entry["status"] == "done" and still:
+            out.append({"kind": "doneButStillThere", "slot": slot, "item": original,
+                        "text": f"marked done, but {slot} still holds the item it was meant to replace: {original}"})
+        if entry["status"] == "open" and not still:
+            out.append({"kind": "itemReplaced", "slot": slot, "item": original, "now": equipment.get(slot),
+                        "text": f"{original} is no longer in {slot} (now {equipment.get(slot) or 'empty'}): "
+                                "already done, or check whether the entry is still needed"})
+    prog = progress(entry, stats)
+    if prog and "error" not in prog:
+        if entry["status"] == "open" and prog["reached"]:
+            out.append({"kind": "targetReached", "stat": entry["stat"], "current": prog["current"], "target": prog["target"],
+                        "text": f"target reached ({entry['stat']} {prog['current']} of {prog['target']}): maybe mark it done"})
+        if entry["status"] == "done" and not prog["reached"]:
+            out.append({"kind": "targetNotReached", "stat": entry["stat"], "current": prog["current"], "target": prog["target"],
+                        "text": f"marked done, but the target is not reached ({entry['stat']} {prog['current']} of {prog['target']})"})
+    if entry["status"] == "open" and snap and history:
+        now = history[-1]["snapshot"]
+        changed = [k for k in ("level", "points") if snap.get(k) != now.get(k)]
+        slots = [s_ for s_ in sorted(set(snap.get("equipment", {})) | set(now.get("equipment", {})))
+                 if snap.get("equipment", {}).get(s_) != now.get("equipment", {}).get(s_)]
+        if changed or slots:
+            out.append({"kind": "buildChanged", "changed": changed, "slots": slots,
+                        "text": "the build has changed since the entry was added (" + ", ".join(changed + [f"{x} item" for x in slots])
+                                + "): its gain and reason were calculated before; recalculate before acting on them"})
+    return out
 
 
 def render_markdown(entries: list[dict]) -> str:

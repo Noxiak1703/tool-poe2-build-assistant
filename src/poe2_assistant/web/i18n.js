@@ -87,6 +87,15 @@ const TRANSLATIONS = {
       "PoB kann Supports dafür nicht nach Schaden bewerten. Hier steht, was PoB erlaubt; lies die Gem-Texte und entscheide im Spiel.",
     "applies to {part}": "wirkt auf {part}", "PoB applies it to nothing here": "PoB wendet ihn hier auf nichts an",
     "Allowed for {part} ({n})": "Erlaubt für {part} ({n})",
+    "incomplete: PoB does not calculate {what}": "unvollständig: PoB rechnet nicht {what}",
+    "loses what PoB does not calculate: {what}": "verliert, was PoB nicht rechnet: {what}",
+    "Marked done, but {slot} still holds {item}.": "Als erledigt markiert, aber in {slot} steckt noch {item}.",
+    "{item} is no longer in {slot}: already done, or still needed?": "{item} ist nicht mehr in {slot}: schon erledigt oder noch nötig?",
+    "Target reached: {stat} {cur} of {target}. Mark it done?": "Ziel erreicht: {stat} {cur} von {target}. Als erledigt markieren?",
+    "Marked done, but {stat} is {cur} of {target}.": "Als erledigt markiert, aber {stat} ist {cur} von {target}.",
+    "The build has changed since this entry was added ({what}). Its gain was calculated before; recalculate it.":
+      "Der Build hat sich seit diesem Eintrag geändert ({what}). Der Gewinn wurde vorher berechnet; neu berechnen.",
+    "passive points": "Passivpunkte",
     "Mana is short": "Mana reicht nicht", "{skill}: balance {b}/s, {s} spirit free": "{skill}: Bilanz {b}/s, {s} Geist frei",
     "Each support tried alone in every skill it fits: in a free socket, or instead of the support whose loss hurts the least.":
       "Jeder Support einzeln in jeder passenden Fertigkeit probiert: in einem freien Sockel oder statt des Supports, dessen Verlust am wenigsten kostet.",

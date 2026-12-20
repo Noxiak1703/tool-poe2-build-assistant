@@ -376,6 +376,32 @@ function M.uncalculatedMechanics(mainIdx, baseDps)
 	return res
 end
 
+-- Gem stats PoB has no mapping for (statMap): their effect is missing from every number, e.g.
+-- Second Wind's "support_double_number_of_cooldown_uses" (PoB only counts its slower cooldown).
+-- Stats with the value 0 are skipped. Returns { ids = {...}, lines = {...} } (lines: the gem text of
+-- those stats, if PoB can describe them), or nil.
+function M.unmappedStats(grantedEffect)
+	local ids, seen, values = {}, {}, {}
+	local scope
+	for _, set in ipairs(grantedEffect and grantedEffect.statSets or {}) do
+		local list = {}
+		for _, cs in ipairs(set.constantStats or {}) do list[#list + 1] = { cs[1], cs[2] } end
+		for _, st in ipairs(set.stats or {}) do list[#list + 1] = { st, 1 } end
+		for _, e in ipairs(list) do
+			local id, val = e[1], e[2]
+			if set.statMap and not set.statMap[id] and not seen[id] and val ~= 0 then
+				seen[id] = true
+				ids[#ids + 1] = id
+				values[id] = val
+				scope = scope or set.statDescriptionScope
+			end
+		end
+	end
+	if #ids == 0 then return nil end
+	local ok, lines = pcall(data.describeStats, values, scope or "gem_stat_descriptions")
+	return { ids = ids, lines = ok and type(lines) == "table" and lines or {} }
+end
+
 -- Supports with a usage condition (e.g. "only after moving a distance"): PoB applies their bonus
 -- as if the condition were always met, so their damage gain is an upper bound.
 function M.hasUsageCondition(grantedEffect)

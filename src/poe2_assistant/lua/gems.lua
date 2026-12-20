@@ -36,7 +36,7 @@ if mode == "zero" then
 					local without = d()
 					gem.enabled = true
 					if math.abs(without / base - 1) < 0.0005 then
-						res[#res + 1] = { skill = sg.name, support = gem.nameSpec }
+						res[#res + 1] = { skill = sg.name, support = gem.nameSpec, notCalculated = C.unmappedStats(ge) }
 					end
 				end
 			end
@@ -207,7 +207,8 @@ if base <= 0 then
 		local ge = gem.gemData and gem.gemData.grantedEffect
 		if ge and ge.support then
 			local parts = partsFor(ge)
-			current[#current + 1] = { name = gem.nameSpec, enabled = gem.enabled ~= false, appliesTo = parts }
+			current[#current + 1] = { name = gem.nameSpec, enabled = gem.enabled ~= false, appliesTo = parts,
+				notCalculated = C.unmappedStats(ge) }
 			seen[gem.gemData.name] = true
 		end
 	end
@@ -217,7 +218,8 @@ if base <= 0 then
 			seen[gemData.name] = true
 			local parts = partsFor(ge)
 			if #parts > 0 then
-				allowed[#allowed + 1] = { name = gemData.name, tier = gemData.Tier, description = ge.description, appliesTo = parts }
+				allowed[#allowed + 1] = { name = gemData.name, tier = gemData.Tier, description = ge.description, appliesTo = parts,
+					notCalculated = C.unmappedStats(ge) }
 			end
 		end
 	end
@@ -271,7 +273,8 @@ for _, gem in ipairs(group.gemList) do
 		local manaWithout = lastMana
 		gem.enabled = true
 		current[#current + 1] = { name = gem.nameSpec, gem = gem, tier = gem.gemData.Tier, dpsPercentIfRemoved = pct(without),
-			manaPerSecondIfRemoved = manaWithout and round(manaWithout) or nil }
+			manaPerSecondIfRemoved = manaWithout and round(manaWithout) or nil,
+			notCalculated = C.unmappedStats(gem.gemData.grantedEffect) }
 	end
 end
 dps()
@@ -321,7 +324,7 @@ for _, gemData in pairs(data.gems) do
 			candidates[#candidates + 1] = {
 				name = gemData.name, gemData = gemData, tier = gemData.Tier,
 				usageCondition = C.hasUsageCondition(ge) and ge.description or nil,
-				dpsPercentIfAdded = pct(v), manaPerSecond = mana,
+				dpsPercentIfAdded = pct(v), manaPerSecond = mana, notCalculated = C.unmappedStats(ge),
 				replacesSameFamily = sameFamily,
 				usedInOtherSkills = usedIn[ge.id],
 			}
@@ -348,7 +351,8 @@ for _, cur in ipairs(current) do
 		local v, mana = tryWith(c.gemData, cur.gem)
 		if v then
 			swaps[#swaps + 1] = { remove = cur.name, add = c.name, dpsPercent = pct(v), tier = c.tier,
-				manaPerSecond = mana, usageCondition = c.usageCondition }
+				manaPerSecond = mana, usageCondition = c.usageCondition,
+				removedNotCalculated = cur.notCalculated }
 		end
 	end
 end

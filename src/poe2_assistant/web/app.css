@@ -225,6 +225,7 @@ details > summary { cursor: pointer; }
 .plan-entry .meta b { color: var(--text); font-weight: 500; }
 .plan-entry .acts { display: flex; gap: 4px; align-items: start; }
 .plan-entry details { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
+.plan-entry .checks { grid-column: 2 / -1; font-size: 13px; }
 .plan-entry details li { margin: 2px 0; }
 .progress { display: flex; align-items: center; gap: 10px; grid-column: 2; font-size: 13px; }
 .progress .track { flex: 0 1 160px; height: 5px; border-radius: 3px; background: var(--fill-2); position: relative; }
@@ -466,6 +467,7 @@ kbd { font: 500 11px var(--ui); padding: 2px 6px; border-radius: 6px; background
   .plan-entry { grid-template-columns: 28px minmax(0, 1fr); }
   .plan-entry .acts { grid-column: 2; order: 9; flex-wrap: wrap; margin-top: 4px; }
   .plan-entry details { grid-column: 2; }
+  .plan-entry .checks { grid-column: 2; }
   .overlay.tr { top: calc(var(--tree-top) + 96px); }
 }
 
