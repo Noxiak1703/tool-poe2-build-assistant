@@ -99,6 +99,8 @@ const TRANSLATIONS = {
     "Calculated {date} against the current build ({item}): ": "Berechnet am {date} gegen den aktuellen Build ({item}): ",
     "res after: {r}": "Res danach: {r}", "attributes missing: {a}": "Attribute fehlen: {a}",
     "Older note: ": "Ältere Notiz: ", "Recalculate": "Neu berechnen", "Calculating…": "Rechne…",
+    "Chaos resistance {v} % of {max} %, {n} below max (endgame target)": "Chaos-Widerstand {v} % von {max} %, {n} unter Max (Ziel im Endgame)",
+    "Your smallest max hit is chaos.": "Dein kleinster Max-Hit ist Chaos.",
     "Mana is short": "Mana reicht nicht", "{skill}: balance {b}/s, {s} spirit free": "{skill}: Bilanz {b}/s, {s} Geist frei",
     "Each support tried alone in every skill it fits: in a free socket, or instead of the support whose loss hurts the least.":
       "Jeder Support einzeln in jeder passenden Fertigkeit probiert: in einem freien Sockel oder statt des Supports, dessen Verlust am wenigsten kostet.",

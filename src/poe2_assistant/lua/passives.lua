@@ -260,7 +260,8 @@ elseif mode == "respec" then
 			local v = { id = node.id, name = node.dn, type = node.type, stats = node.sd, points = count, removes = ids,
 				leaf = count == 1, dpsPercentIfRemoved = round(pct(m.dps, base.dps)),
 				ehpPercentIfRemoved = round(pct(m.TotalEHP, base.TotalEHP)),
-				manaGapChangeIfRemoved = round(gap(m) - baseGap) }
+				manaGapChangeIfRemoved = round(gap(m) - baseGap),
+				chaosResistIfRemoved = round((m.ChaosResist or 0) - (base.ChaosResist or 0)) }
 			if #words > 0 and (unparsed or (math.abs(v.dpsPercentIfRemoved) < 0.05 and math.abs(v.ehpPercentIfRemoved) < 0.05
 				and math.abs(v.manaGapChangeIfRemoved) < 0.05)) then
 				v.notCalculatedByPoB = words

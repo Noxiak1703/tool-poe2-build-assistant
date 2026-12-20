@@ -24,6 +24,7 @@ Rules:
 - If an item comparison has "lines_not_calculated", point it out: those lines are missing from the calculation.
 - Whether the attributes are still enough after the swap is in "all_attribute_requirements_met". If it is true, a lower attribute is not a problem.
 - Which resistances are below their maximum is in "resistances_below_max_after". Only that list counts; do not estimate this yourself.
+- In the endgame chaos resistance counts as a target: always quote "chaos_resistance_summary" for an item, mention "chaos_resistance_endgame" from find_weak_spots, and put chaos resistance into search hints while it is below its maximum.
 - Quote main skill damage from "main_skill_damage_summary" (item comparison) or "main_damage_skill_dps" (build overview) exactly as given.
 - If several slots are compared, quote "best_slot" and recommend that slot; mention the others only briefly. Weapon 1 and Weapon 2 are equal choices for dual wielding.
 - For a pasted item, after the gain, ALWAYS add one line on crafting and one on selling, taken from "appraisal"."summary" and translated into {language} (details in "best_crafts" and "weakest_modifier"). Never name prices; the player checks them on the trade site.

@@ -81,7 +81,7 @@ function renderStatsRail() {
   };
   const res = (k, cls) => {
     const v = s[k + "Resist"], max = (v || 0) + (s[`Missing${k}Resist`] || 0);
-    return ln(t(k), `<span class="${v < max && k !== "Chaos" ? "neg" : ""}">${fmt(v)}</span> <small>/ ${fmt(max)}</small>`, cls);
+    return ln(t(k), `<span class="${v < max && (k !== "Chaos" || o.weak_spots?.chaos_resistance_endgame) ? "neg" : ""}">${fmt(v)}</span> <small>/ ${fmt(max)}</small>`, cls);
   };
   el.innerHTML = `<div class="lbl">${esc(o.main_damage_skill || "DPS")}</div><div class="big">${fmt(o.main_damage_skill_dps)}</div>` +
     `<div class="pair">` + [["Life", s.Life], ["Mana", s.Mana], ["Spirit free", s.SpiritUnreserved], ["EHP", s.TotalEHP]]
@@ -135,7 +135,8 @@ function renderOverview() {
   const skills = Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).filter(([n]) => n !== o.main_damage_skill);
   const resRow = (k) => {
     const v = s[k + "Resist"], miss = s[`Missing${k}Resist`] || 0, max = v + miss;
-    return bar(t(k), Math.max(0, v), 90, k === "Chaos" ? (v > 0 ? "ok" : "") : miss > 0 ? (miss > 5 ? "danger" : "warn") : "ok", max, `${fmt(v)}<small>/ ${fmt(max)}</small>`);
+    // Chaos counts like the elemental resistances once it is an endgame target
+    return bar(t(k), Math.max(0, v), 90, k === "Chaos" && !w.chaos_resistance_endgame ? (v > 0 ? "ok" : "") : miss > 0 ? (miss > 5 ? "danger" : "warn") : "ok", max, `${fmt(v)}<small>/ ${fmt(max)}</small>`);
   };
   // Attributes as bars against their requirement (the marker), so a shortfall is visible at a glance
   const attrRow = (a, cls) => {
@@ -154,7 +155,11 @@ function renderOverview() {
   (o.equipment || []).filter((e) => /^(Weapon|Helmet|Body|Gloves|Boots)/.test(e.slot) && e.item.baseLevel != null && o.level - e.item.baseLevel >= 20)
     .sort((a, b) => a.item.baseLevel - b.item.baseLevel).slice(0, 3)
     .forEach((e) => facts.push(["", t("Old base: {slot} – {item}, base level {lvl}", { slot: t(e.slot), item: e.item.name, lvl: e.item.baseLevel })]));
-  facts.push(["", t("Chaos resistance {v} % of {max} %", { v: fmt(s.ChaosResist), max: fmt((s.ChaosResist || 0) + (s.MissingChaosResist || 0)) })]);
+  const ce = w.chaos_resistance_endgame;  // endgame: chaos resistance is a target like the elemental ones
+  if (ce) facts.push([ce.chaos_max_hit_is_the_lowest_of_all_types ? "danger" : "warn",
+    t("Chaos resistance {v} % of {max} %, {n} below max (endgame target)", { v: fmt(ce.current), max: fmt(ce.max), n: fmt(ce.missing) }) +
+    (ce.chaos_max_hit_is_the_lowest_of_all_types ? " " + t("Your smallest max hit is chaos.") : "")]);
+  else facts.push(["", t("Chaos resistance {v} % of {max} %", { v: fmt(s.ChaosResist), max: fmt((s.ChaosResist || 0) + (s.MissingChaosResist || 0)) })]);
   const eq = (o.equipment || []).filter((e) => !/^(Flask|Charm)/.test(e.slot));
   const hasBase = (slot) => /^(Weapon|Helmet|Body|Gloves|Boots)/.test(slot);
   el.innerHTML = `<div class="page-head"><h1>${t("Overview")}</h1><span class="sub">${esc(t(o.class))}${o.ascendancy ? " · " + esc(o.ascendancy) : ""} · ${t("level {n}", { n: o.level })}</span></div>` +

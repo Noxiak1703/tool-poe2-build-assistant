@@ -201,5 +201,26 @@ class PlanChecks(unittest.TestCase):
             self.assertIn("Calculated 2026-12-20", open(os.path.join(d, "plan.md"), encoding="utf-8").read())
 
 
+class ChaosInEndgame(unittest.TestCase):
+    def ov(self, penalty=None, chaos=5, hits=(2200, 2100)):
+        cfg = [{"label": "Is the enemy a Boss?", "value": "Pinnacle"}]
+        if penalty:
+            cfg.append({"label": "Elemental Resistance penalty", "value": penalty})
+        return {"level": 70, "config": cfg, "stats": {"ChaosResist": chaos, "MissingChaosResist": 75 - chaos,
+                "PhysicalMaximumHitTaken": hits[0], "ChaosMaximumHitTaken": hits[1]}}
+
+    def test_endgame_by_default_and_act_penalty_is_not(self):
+        self.assertIn("chaos_resistance_endgame", weak_spots(self.ov()))
+        self.assertNotIn("chaos_resistance_endgame", weak_spots(self.ov("Act 5 (-40%)")))
+
+    def test_lowest_max_hit_is_flagged(self):
+        w = weak_spots(self.ov())["chaos_resistance_endgame"]
+        self.assertTrue(w["chaos_max_hit_is_the_lowest_of_all_types"])
+        self.assertIn("Chaos Resistance", weak_spots(self.ov())["trade_search_limits"]["note"])
+
+    def test_no_target_at_max(self):
+        self.assertNotIn("chaos_resistance_endgame", weak_spots(self.ov(chaos=75)))
+
+
 if __name__ == "__main__":
     unittest.main()

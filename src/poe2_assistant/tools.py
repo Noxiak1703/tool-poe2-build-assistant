@@ -380,6 +380,30 @@ def appraisal_summary(a: dict, comparison: dict) -> dict:
     }
 
 
+def is_endgame(ov: dict) -> bool:
+    """Endgame: PoB's resistance penalty is at its endgame value. PoB lists only settings that differ from
+    the default, and the default is Endgame, so a build without that entry is in the endgame. Without any
+    settings (an unusual build), character level 65 counts as endgame."""
+    for c in ov.get("config") or []:
+        if c.get("label", "").startswith("Elemental Resistance penalty"):
+            return "Endgame" in str(c.get("value"))
+    return bool(ov.get("config")) or (ov.get("level") or 0) >= 65
+
+
+def chaos_status(ov: dict) -> dict | None:
+    """Chaos resistance against its maximum, and whether the chaos max hit is the lowest of all types."""
+    s = ov.get("stats") or {}
+    cur, miss = s.get("ChaosResist"), s.get("MissingChaosResist")
+    if cur is None:
+        return None
+    hits = {k.removesuffix("MaximumHitTaken"): s.get(k) for k in
+            ("PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken")
+            if s.get(k) is not None}
+    lowest = min(hits, key=hits.get) if hits else None
+    return {"current": cur, "max": cur + (miss or 0), "missing": miss or 0,
+            "chaos_max_hit": hits.get("Chaos"), "chaos_max_hit_is_lowest": lowest == "Chaos"}
+
+
 def condense_respec(r: dict) -> dict:
     if "error" in r:
         return r
@@ -389,12 +413,14 @@ def condense_respec(r: dict) -> dict:
         "least_valuable_allocated": [f"{v['name']}: DPS {v['dpsPercentIfRemoved']:+.1f} %, EHP {v['ehpPercentIfRemoved']:+.1f} %"
                                      + (f", mana balance {-v['manaGapChangeIfRemoved']:+.1f}/s"
                                         if abs(v.get("manaGapChangeIfRemoved") or 0) >= 0.05 else "")
+                                     + (f", chaos resistance {v['chaosResistIfRemoved']:+g} %" if v.get("chaosResistIfRemoved") else "")
                                      + " if removed"
                                      + (f" ({v['points']} points with what hangs on it)" if v["points"] > 1 else "")
                                      for v in r.get("leastValuable") or []],
         "not_calculated_by_pob": unmodeled,
         "rated_against": "normal enemies" if r.get("enemy") == "map" else "the build's own enemy settings (boss)",
         "best_targets_per_point": [f"{t['name']}: {t['points']} points, DPS {t['dpsPercent']:+.1f} %, EHP {t['ehpPercent']:+.1f} %"
+                                   + (f", chaos resistance {t['change']['ChaosResist']:+g} %" if (t.get("change") or {}).get("ChaosResist") else "")
                                    + (f" (against a boss: DPS {t['bossDpsPercent']:+.1f} %)" if t.get("bossDpsPercent") is not None
                                       and abs(t["bossDpsPercent"] - t["dpsPercent"]) >= 0.5 else "")
                                    + (" (only against rare and unique enemies)" if any("rare" in x.lower() and "unique" in x.lower() for x in t.get("stats") or []) else "")
@@ -715,6 +741,19 @@ def weak_spots(overview: dict) -> dict:
             ("PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken")
             if s.get(k) is not None}
     lowest_hits = sorted(hits.items(), key=lambda kv: kv[1])[:2]
+    # Endgame: chaos resistance is a target like the elemental ones (PoB's endgame penalty only lowers
+    # fire, cold and lightning; chaos starts low anyway, so it has to come from items and passives)
+    ch = chaos_status(overview) if is_endgame(overview) else None
+    chaos_endgame = None
+    if ch and ch["missing"] > 0:
+        chaos_endgame = {
+            "missing": ch["missing"], "current": ch["current"], "max": ch["max"],
+            "chaos_max_hit_is_the_lowest_of_all_types": ch["chaos_max_hit_is_lowest"],
+            "note": "Endgame: treat chaos resistance as a target next to the elemental ones (items, passives such as "
+                    "nodes with chaos resistance). Trade search: '+#% to Chaos Resistance' or the pseudo stat "
+                    "'+#% total to Chaos Resistance'." + (" The chaos max hit is the lowest of all damage types, so chaos "
+                                                          "damage is the biggest danger right now." if ch["chaos_max_hit_is_lowest"] else ""),
+        }
     gems_below = []
     for g in overview.get("skills") or []:
         for gem in g.get("gems") or []:
@@ -726,6 +765,7 @@ def weak_spots(overview: dict) -> dict:
         "elemental_resistances_below_max": res_below_max,
         # Listed apart: chaos resistance starts much lower, so "below max" means something else here
         "chaos_resistance": f"{s.get('ChaosResist')} % (max {(s.get('ChaosResist') or 0) + (s.get('MissingChaosResist') or 0)} %)",
+        **({"chaos_resistance_endgame": chaos_endgame} if chaos_endgame else {}),
         "missing_attributes": missing_attr,
         "empty_slots": overview.get("emptySlots") or [],
         "mana": mana,
@@ -738,7 +778,9 @@ def weak_spots(overview: dict) -> dict:
         "trade_search_limits": {
             "max_level_requirement": level,
             "max_attribute_requirements": {a: s.get(a) for a in ("Str", "Dex", "Int")},
-            "note": "Attribute limits are the current totals. If the replaced item gives attributes, the limit is lower by that amount.",
+            "note": "Attribute limits are the current totals. If the replaced item gives attributes, the limit is lower by that amount."
+                    + (" Endgame with chaos resistance below its maximum: add '+#% to Chaos Resistance' (or the pseudo "
+                       "'+#% total to Chaos Resistance') to the stat filters." if chaos_endgame else ""),
         },
     }
 
@@ -847,6 +889,19 @@ class Toolbox:
         return {"open": [e for e in entries if e["status"] == "open"],
                 "done": [e for e in entries if e["status"] == "done"]}
 
+    def _with_chaos(self, out: dict) -> dict:
+        """Endgame: a ready-made line on chaos resistance per option, so it is never left out."""
+        ov = self.overview()
+        if "error" in out or not is_endgame(ov):
+            return out
+        ch = chaos_status(ov) or {}
+        for o in out.get("options") or []:
+            r = (o.get("resistances") or {}).get("Chaos") or {}
+            if r.get("before") is not None and r.get("after") is not None:
+                o["chaos_resistance_summary"] = (f"Chaos resistance {r['before']} -> {r['after']} % (max {ch.get('max', 75)} %)"
+                                                 + (": the chaos max hit is the lowest of all types" if ch.get("chaos_max_hit_is_lowest") else ""))
+        return out
+
     def recalculate_plan_entry(self, entry_id: int) -> dict:
         """Compares the entry's test item with the current build; stores the result on the entry."""
         p = Plan(self.character_dir)
@@ -949,7 +1004,7 @@ class Toolbox:
                     return json.dumps({"error": "No item was pasted. Ask the player to hover the item in game, press Ctrl+C and "
                                                 "paste it into this chat. A jewel can also be described by its modifiers (jewel_mods)."})
                 r = pob.compare_item(self.pob_path, self.build_xml, self.items[nr - 1], self.named_slot(args), config=self.config)
-                out = condense_comparison(r)
+                out = self._with_chaos(condense_comparison(r))
                 if out.get("kind") != "jewel" and "error" not in out and out.get("options"):
                     app = pob.appraise(self.pob_path, self.build_xml, self.items[nr - 1], out["options"][0]["slot"], config=self.config)
                     out["appraisal"] = appraisal_summary(app, out)
