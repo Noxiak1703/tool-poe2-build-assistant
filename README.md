@@ -73,6 +73,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/web/` | Browser UI (plain HTML, CSS and JavaScript, no build step) |
 | `src/poe2_assistant/lua/` | Lua scripts that run inside PoB, e.g. `build_info.lua`, `compare_item.lua`, `craft.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua`, `import.lua`; `common.lua` holds shared code (quest rewards, conditions) |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
+| `CLAUDE.md` | Instructions for Claude Code: helping a player with their character, and working on the code |
 | `tests/` | Tests that need neither PoB nor Ollama |
 | `config.example.toml` | Example configuration (contains no credentials) |
 
