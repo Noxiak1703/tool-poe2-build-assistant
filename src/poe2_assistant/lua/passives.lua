@@ -286,73 +286,127 @@ elseif mode == "respec" then
 		return true
 	end
 
-	-- 3. Respec: take the best targets and pay for each with the cheapest parts of the tree that PoB
-	-- calculates: single nodes or whole branches (a node with everything that only hangs on it), cheapest
-	-- per point first. Points left over from a branch pay for the next target.
-	local removed, added, plan = {}, {}, { remove = {}, add = {} }
-	local units = {}
-	-- With a negative mana balance, nodes that keep the skill running (regeneration, cost efficiency) only go
-	-- if the balance does not get worse by more than 1 mana per second
+	-- 3. Respec: prune k points of the cheapest nodes or branches that PoB calculates, then fill the freed
+	-- points greedily with the target that adds the most per point on top of what is chosen so far.
+	-- Tried for several k; the best result wins. With a negative mana balance every result must keep the
+	-- missing mana per second within 1 of today's.
 	local manaShort = baseGap > 0
+	local units = {}
 	for _, v in ipairs(values) do
-		if not v.notCalculatedByPoB and loss(v) / v.points < 0.6 and not (manaShort and v.manaGapChangeIfRemoved > 1) then
+		if not v.notCalculatedByPoB and loss(v) / v.points < 1.0 and not (manaShort and v.manaGapChangeIfRemoved > 1) then
 			local ok = true
 			for _, id in ipairs(v.removes) do
 				local n = build.spec.nodes[id]
 				local w = byId[id]
-				if w and w.notCalculatedByPoB then ok = false end  -- never cut off nodes PoB does not calculate
-				if n and n.type == "Keystone" then ok = false end
+				if (w and w.notCalculatedByPoB) or (n and n.type == "Keystone") then ok = false end
 			end
 			if ok then units[#units + 1] = v end
 		end
 	end
 	table.sort(units, function(a, b) return loss(a) / a.points < loss(b) / b.points end)
-	local unitNames = {}
-	for _, v in ipairs(units) do unitNames[v.name or ""] = true end
-	local free, ui = 0, 1
+	-- With a negative mana balance, "damage taken from mana before life" counts on a mana pool that is
+	-- rarely full in a fight: such targets are left out of the respec (still listed as targets)
+	local function mindOverMatter(t)
+		for _, line in ipairs(t.stats or {}) do
+			if line:lower():find("taken from mana before life", 1, true) then return true end
+		end
+		return false
+	end
+	local pool = {}
 	for _, t in ipairs(targets) do
-		if #plan.add >= 8 then break end
-		if unitNames[t.name or ""] then goto continue end  -- swapping a node for one of the same kind gains nothing
-		do
-			local node = build.spec.nodes[t.id]
-			local newOnPath = {}
-			for _, p in ipairs(node.path or {}) do if not added[p] then newOnPath[#newOnPath + 1] = p end end
-			local need = #newOnPath
-			local tryRemoved, tryFree, tryUi, pay = {}, free, ui, {}
-			for k in pairs(removed) do tryRemoved[k] = true end
-			while tryFree < need and tryUi <= #units do
-				local u = units[tryUi]
-				tryUi = tryUi + 1
-				local fresh = 0
-				for _, id in ipairs(u.removes) do
-					local n = build.spec.nodes[id]
-					if not tryRemoved[n] then tryRemoved[n] = true; fresh = fresh + 1 end
-				end
-				if fresh > 0 then tryFree = tryFree + fresh; pay[#pay + 1] = u.name .. (fresh > 1 and (" (" .. fresh .. " points)") or "") end
+		if #pool >= 15 then break end
+		if manaShort and mindOverMatter(t) then
+			t.unreliableWithManaShortage = true
+		else
+			pool[#pool + 1] = t
+		end
+	end
+
+	local function score(o)
+		return pct(o.CombinedDPS or o.TotalDPS or 0, base.dps) + pct(o.TotalEHP or 0, base.TotalEHP)
+	end
+	local function run(removed, added)
+		return calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added })
+	end
+	local function allocatedAfter(n, removed, added)
+		return (n.alloc and not removed[n]) or added[n]
+	end
+
+	local best, tried = nil, {}
+	for _, k in ipairs({ 3, 6, 10, 16 }) do
+		-- prune
+		local removed, names, freed = {}, {}, 0
+		for _, u in ipairs(units) do
+			if freed >= k then break end
+			-- a unit only goes if the rest of the tree stays connected without it
+			local try, fresh = {}, 0
+			for n in pairs(removed) do try[n] = true end
+			for _, id in ipairs(u.removes) do
+				local n = build.spec.nodes[id]
+				if not try[n] then try[n] = true; fresh = fresh + 1 end
 			end
-			if need > 0 and tryFree >= need then
-				local tryAdded = {}
-				for k in pairs(added) do tryAdded[k] = true end
-				for _, p in ipairs(newOnPath) do tryAdded[p] = true end
-				local clash = false
-				for _, p in ipairs(newOnPath) do if tryRemoved[p] then clash = true end end
-				local manaOk = true
-				if manaShort and not clash then
-					local o = calc({ mainSocketGroup = mainIdx, removeNodes = tryRemoved, addNodes = tryAdded })
-					manaOk = gap(o) <= baseGap + 1
+			if fresh > 0 and connected(try, {}) then
+				removed = try
+				freed = freed + fresh
+				names[#names + 1] = u.name .. (fresh > 1 and (" (" .. fresh .. " points)") or "")
+			end
+		end
+		if freed > 0 then
+			-- fill
+			local added, chosen, free = {}, {}, freed
+			local current = run(removed, added)
+			while true do
+				local pick, pickSet, pickCost, pickO, pickGain
+				for _, t in ipairs(pool) do
+					local node = build.spec.nodes[t.id]
+					if not allocatedAfter(node, removed, added) then
+						local cost, set = 0, {}
+						for _, p in ipairs(node.path or {}) do
+							if not allocatedAfter(p, removed, added) then cost = cost + 1; set[p] = true end
+						end
+						if cost > 0 and cost <= free then
+							local tr, ta = {}, {}
+							for n in pairs(removed) do if not set[n] then tr[n] = true end end
+							for n in pairs(added) do ta[n] = true end
+							for n in pairs(set) do if not n.alloc then ta[n] = true end end
+							local o = run(tr, ta)
+							local gain = (score(o) - score(current)) / cost
+							if gain > 0 and (not pickGain or gain > pickGain) and (not manaShort or gap(o) <= baseGap + 1)
+								and connected(tr, ta) then
+								pick, pickSet, pickCost, pickO, pickGain = t, { removed = tr, added = ta }, cost, o, gain
+							end
+						end
+					end
 				end
-				if not clash and manaOk and connected(tryRemoved, tryAdded) then
-					removed, added, free, ui = tryRemoved, tryAdded, tryFree - need, tryUi
-					plan.add[#plan.add + 1] = { name = t.name, points = need }
-					for _, n in ipairs(pay) do plan.remove[#plan.remove + 1] = n end
+				if not pick then break end
+				removed, added, current = pickSet.removed, pickSet.added, pickO
+				free = free - pickCost
+				local cond = nil
+				for _, line in ipairs(pick.stats or {}) do
+					local l = line:lower()
+					if l:find("rare", 1, true) and l:find("unique", 1, true) then cond = "only against rare and unique enemies" end
+				end
+				chosen[#chosen + 1] = { name = pick.name, points = pickCost, condition = cond }
+			end
+			local cnames = {}
+			for _, c in ipairs(chosen) do cnames[#cnames + 1] = c.name end
+			tried[#tried + 1] = { k = k, freed = freed, pruned = names, added = cnames, left = free,
+				total = round(score(current)), connected = connected(removed, added), manaGap = round(gap(current)) }
+			if #chosen > 0 and connected(removed, added) and (not manaShort or gap(current) <= baseGap + 1) then
+				local total = score(current)
+				if total > 0 and (not best or total > best.total) then
+					best = { total = total, k = k, removeNames = names, add = chosen, o = current, free = free, removed = removed }
 				end
 			end
 		end
-		::continue::
 	end
-	plan.pointsLeftOver = free
-	if #plan.add > 0 then
-		local o = calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added })
+	local plan = { remove = {}, add = {}, tried = tried }
+	if best then
+		local o = best.o
+		plan.remove = best.removeNames
+		plan.add = best.add
+		plan.pointsLeftOver = best.free
+		plan.prunedPoints = best.k
 		plan.dpsPercent = round(pct(o.CombinedDPS or o.TotalDPS or 0, base.dps))
 		plan.ehpPercent = round(pct(o.TotalEHP or 0, base.TotalEHP))
 		plan.resistances = { o.FireResist, o.ColdResist, o.LightningResist, o.ChaosResist }

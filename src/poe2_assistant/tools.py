@@ -355,8 +355,11 @@ def condense_respec(r: dict) -> dict:
                                      for v in r.get("leastValuable") or []],
         "not_calculated_by_pob": unmodeled,
         "best_targets_per_point": [f"{t['name']}: {t['points']} points, DPS {t['dpsPercent']:+.1f} %, EHP {t['ehpPercent']:+.1f} %"
+                                   + (" (only against rare and unique enemies)" if any("rare" in x.lower() and "unique" in x.lower() for x in t.get("stats") or []) else "")
+                                   + (" (takes damage from mana first; with the mana balance below zero the EHP gain is "
+                                      "not reliable, so it is left out of the respec)" if t.get("unreliableWithManaShortage") else "")
                                    for t in r.get("bestTargets") or []],
-        "respec_suggestion": r.get("respec"),
+        "respec_suggestion": {k: v for k, v in (r.get("respec") or {}).items() if k != "tried"},
         "mana_balance_per_second": r.get("manaBalance"),
         "note": "Nodes in not_calculated_by_pob show 0 % because PoB does not model their mechanic (Ambush, Darkness, "
                 "Stealth, Shades, High Alert, Impale). They are often the core of a build: never recommend removing them "
