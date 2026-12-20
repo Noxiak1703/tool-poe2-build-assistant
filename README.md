@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.6). Build overview, item comparison, passive points, support gems, the upgrade plan and a browser UI with the passive tree work.
+> Status: early development (version 0.6). Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
 
 ## Purpose
 
@@ -14,19 +14,19 @@ For players who want to make build decisions with real numbers without operating
 - Paste an item from the game → comparison with the equipped item (damage per skill, life, EHP, resistances, attributes) → recommendation
 - Use, craft or sell: a pasted item's modifiers are recognised with tier (and the best tier its item level allows), prefix or suffix, and free slots. The tool shows what the best modifier for each free slot would add, the weakest modifier to replace, and how many top-tier modifiers it has. It knows no prices: for selling it points to the trade site, where you search yourself.
 - Paste a jewel → tried in every jewel socket of the passive tree that is allocated or a few points away (path included)
-- Summarise the build and point out weaknesses
-- Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it
+- Summarise the build and point out weaknesses. The overview lists mechanics of the build that PoB does not calculate (Ambush, Darkness, Stealth, Jagged Edge shards and others), so they are not missing from the number unnoticed
+- Realistic conditions: if the main skill crits so often that 4 seconds without a crit are rare (25 % or less), the tool switches PoB's "Have you Crit Recently?" on and says so, because bonuses for "no Critical Hit recently" would otherwise be counted as always active
+- Passive points: which reachable nodes give the most damage or EHP per point (path included), and what a single node gives or costs when respeccing it. Nodes that only work under a condition say so next to their value: a "Critical Hit Recently" condition is weighted by how often it holds against a single target, and nodes that need Full Life (when the configuration says always), take damage from mana while the mana balance is negative, or only work against rare and unique enemies are flagged
 - Quest progress: tick the quest rewards you have and set the current act; every calculation uses them. They are stored per character in `quests.json` and laid over the build's Configuration settings, so a re-import in PoB does not reset them. PoB's quest list after Act 4 does not match PoE2 1.0 yet, so those entries are replaced by the tool's own 1.0 list (`lua/quests_1_0.lua`: Act 5 and endgame boons), applied as a Custom Modifier group. Path of Building removed its quest options in December 2026 (dev branch); with such a version the tool applies acts 1 to 4 from its own list as well (`lua/quests_act1_4.lua`, taken from PoB's earlier data), and takes over the choices an older PoB saved in the build. Newer PoB versions import quest rewards as free passive nodes, exactly as the character has them in game; when the build has such nodes, the tool adds no quest rewards and the Quests view only shows them (the act penalty stays adjustable).
 - Item crafting: choose a base type and item level, add up to 3 prefixes and 3 suffixes (jewels: 2 and 2, tried in a passive tree socket of your choice, path included; flasks and charms: 1 and 1, calculated while in use, with their own values such as life recovered, duration and charges) (normal, essence and desecrated modifiers from PoB's data, with tiers) and compare the result with the worn item. Weapons and armour get sockets up to their base's limit, with any rune or soul core PoB allows there; each one's gain is shown in the list. Each modifier names the essences that guarantee it (and which tier they give). An omen panel lists the crafting omens that fit the item as it stands (for example the one that makes the next Exalted Orb add only a suffix when the prefixes are full), with all crafting omens to look up; omen effects come from poe2db.tw, because PoB has no omen data. The modifier list shows what each modifier would add, sortable by damage, EHP, life, resistances and more. The assistant can name the best modifiers for a slot.
-- More support sockets (e.g. after a Jeweller's Orb): the best combination of supports for that many sockets, calculated together; supports that add no damage are replaced first
-- Respec: what every allocated passive is worth, the best reachable targets per point (up to 7 points away) and a respec suggestion that keeps the tree connected. Nodes whose mechanic PoB does not calculate (Ambush, Darkness, Stealth, Shades, High Alert, Impale) are marked and never suggested for removal.
+- More support sockets: the best combination of supports for that many sockets, calculated together; supports that add no damage are replaced first. The tool names the Jeweller's Orb needed (Lesser for the 3rd socket, Greater for the 4th, Perfect for the 5th; at most 5)
+- Respec: what every allocated passive is worth, the best reachable targets per point (up to 7 points away) and a respec suggestion that keeps the tree connected. Nodes whose mechanic PoB does not calculate (Ambush, Darkness, Stealth, Shades, Shadowcloak, Glory, Jagged Edge shards, High Alert, Impale) are marked and never suggested for removal.
 - Stat weights: what a modifier (e.g. +50 life, 10 % attack speed) would add to damage, EHP and the mana balance; without input a standard set
 - Item bases: the same modifiers on every base of a weapon or armour class, to pick the best base
 - Gem levels: what a skill gains at higher levels of its skill gem, with the character level each level needs
-- Support gems: what each current support of a skill is worth, which supports would add the most, and the best swap for the weakest one
-- Upgrade plan per character: an ordered list of planned upgrades that the assistant keeps for you. Entries can have a measurable target (e.g. cold resistance 75), which is checked against the current build. A weak spot check lists facts for the plan: resistances below maximum, missing attributes, empty slots, the main skill's mana cost against regeneration, the lowest maximum hits, evade chance, skill gems below the level the character could use, weapons and armour with old base types, and the level and attribute limits for trade searches.
-
-Planned: an easier way to update the build after a re-import.
+- Support gems: what each current support of a skill is worth, which supports would add the most, and the best swap for the weakest one. Supports that do nothing for the skill (or only for another part of it) are marked. With a negative mana balance, the Gems view lists supports that fix it (Spirit, leech, regeneration, lower cost) with what each costs in damage
+- Upgrade plan per character: an ordered list of planned upgrades that the assistant keeps for you. Entries can have a measurable target (e.g. cold resistance 75), which is checked against the current build. A weak spot check lists facts for the plan: resistances below maximum, missing attributes, empty slots, the main skill's mana cost against regeneration, the lowest maximum hits, evade chance, skill gems below the level the character could use, weapons and armour with old base types, chaos resistance in the endgame, and the level and attribute limits for trade searches. An entry made from an item comparison keeps the item, so it can be recalculated later. The plan checks itself against the current build: it flags entries whose target is reached, entries marked done that are not, items that were replaced in the meantime, and calculations made before the build changed.
+- Character import: a character is imported by its name in game through the Path of Exile API, with the login saved in Path of Building. Reload imports it again.
 
 Maintainer: [prevenom](https://github.com/prevenom). Please report questions and bugs as issues.
 
@@ -60,6 +60,10 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | Path | Contents |
 |---|---|
 | `src/poe2_assistant/__main__.py` | Terminal entry point, character selection, reading notes |
+| `src/poe2_assistant/config.py` | Reads `config.toml` |
+| `src/poe2_assistant/builds.py` | Character folders and build files |
+| `src/poe2_assistant/poe_api.py`, `importer.py` | Character import from the Path of Exile API with PoB's login |
+| `src/poe2_assistant/history.py` | Build history (a snapshot whenever the build file changed) |
 | `src/poe2_assistant/agent.py` | Conversation loop with Ollama, system prompt, item detection |
 | `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
 | `src/poe2_assistant/plan.py` | Upgrade plan per character (`plan.json`, readable copy `plan.md`) |
@@ -67,7 +71,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
 | `src/poe2_assistant/server.py` | Local web server for the browser UI and its JSON API |
 | `src/poe2_assistant/web/` | Browser UI (plain HTML, CSS and JavaScript, no build step) |
-| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB: `build_info.lua`, `compare_item.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua` |
+| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB, e.g. `build_info.lua`, `compare_item.lua`, `craft.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua`, `import.lua`; `common.lua` holds shared code (quest rewards, conditions) |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
 | `tests/` | Tests that need neither PoB nor Ollama |
 | `config.example.toml` | Example configuration (contains no credentials) |
@@ -79,7 +83,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
   (`calcsTab:GetMiscCalculator`) and the item class. PoB itself is not modified.
 - **Build files:** PoB builds as XML, as PoB saves them.
 - **Browser UI:** `http://127.0.0.1:8766` by default (`--host`, `--port`). Tree graphics are read from your PoB clone (`src/TreeData`), not bundled.
-- **No login with GGG** and no internet access apart from what Ollama needs to download models.
+- **Path of Exile API:** only for the character import (`api.pathofexile.com`), with the login you made in Path of Building; the tool asks for no password. Apart from that, no internet access except what setup and Ollama need for downloads. The trade site is only linked, never searched.
 
 ## Setup
 
@@ -147,9 +151,9 @@ poe2-assistant --ask "Summarise my build briefly."
 
 ## Operation, maintenance and development
 
-- **After a PoE2 patch:** update PoB (`git pull` in the PoB clone). The tool itself usually needs no change,
+- **After a PoE2 patch:** update PoB by running `setup.cmd` again (or `git pull` in your own PoB clone). The tool itself usually needs no change,
   because all game data comes from PoB.
-- **Reload in the browser UI:** reads the build file again. If another local tool can re-import the character and rewrite that file, put its address in the character's `character.toml` as `refresh_url = "http://127.0.0.1:<port>/<path>"`; Reload then calls it with POST first. Only addresses on this PC are accepted.
+- **Reload in the browser UI:** imports the character again from the Path of Exile API when its `character.toml` has `poe_character`; otherwise it reads the build file again. If another local tool can re-import the character and rewrite that file, put its address in the character's `character.toml` as `refresh_url = "http://127.0.0.1:<port>/<path>"`; Reload then calls it with POST first. Only addresses on this PC are accepted.
 - **After re-importing the character:** save it in PoB. With `character.toml` pointing at that file, nothing else is needed; otherwise copy the new XML into the character folder.
 - **Different model:** set `[ollama] model` in `config.toml`. The model must support tool calling.
 - **Answer language:** set `[assistant] language` in `config.toml`, e.g. `"German"`.
@@ -165,9 +169,10 @@ poe2-assistant --ask "Summarise my build briefly."
 - **Support gems** are rated by damage of the chosen skill only. Supports whose effect depends on a condition use PoB's configuration of the build.
 - Support gems **without a gem tier** in PoB's data are listed separately and never recommended directly: some no longer exist in the live game (e.g. Bleed I-IV), others are lineage supports that only drop.
 - Supports with a **usage condition** (e.g. Hit and Run: only after moving a distance) are shown as "up to": PoB counts their bonus as if always active.
-- All numbers use the conditions set in the build's **Configuration tab** in PoB; the Gems view lists them.
+- All numbers use the conditions set in the build's **Configuration tab** in PoB, plus the quest progress and the crit assumption described above; the Gems view lists them, and marks the ones the assistant set.
 - **Jewels:** unallocated sockets up to 4 points away are tried; their numbers include the passives on the path.
-- "If added" assumes a free support socket in the skill gem; the tool does not check how many sockets the gem has.
+- "If added" assumes a free support socket in the skill gem. For more sockets, the tool names the Jeweller's Orb, but it does not read how many sockets the gem has in game.
+- The chance of a crit within 4 seconds uses the main skill's hits per second against **one target**. In packs crits come much sooner, so "no Critical Hit recently" bonuses are worth even less there. A respec that changes the crit chance does not recalculate that chance.
 - The gem rating takes about half a minute, because every candidate needs a full recalculation.
 - **Making a plan** relies on the language model's judgement. With `qwen3:30b` the tool's numbers are reliable, but the model's own priorities are not always sensible (in a test it put chaos resistance first and made up a search value). Best results: ask for specific comparisons first, then tell it which entries to save.
 - Plan targets are "at least" values; a new target that is already reached is rejected, because that is usually a percentage passed as an absolute value.
