@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from poe2_assistant.agent import extract_items  # noqa: E402
 from poe2_assistant.tools import (  # noqa: E402
-    condense_comparison, condense_gems, condense_overview, condense_passive_node, condense_passives)
+    condense_comparison, condense_gems, condense_overview, condense_passive_node, condense_passives, mana_fixes)
 
 DAGGER = """Item Class: Daggers
 Rarity: Rare
@@ -234,6 +234,29 @@ class CondenseGems(unittest.TestCase):
         out = condense_gems(self.r)
         self.assertEqual(out["unverified_availability"], ["Bleed III: DPS +69.0 % if added"])
         self.assertFalse(any("Bleed" in line for line in out["best_to_add"] + out["best_swaps"]))
+
+
+class Assumptions(unittest.TestCase):
+    def test_overview_names_uncalculated_mechanics_and_crit_assumption(self):
+        out = condense_overview({
+            "mainSkill": "Blade of Night", "dps": {"Blade of Night": {"dps": 6292.4}},
+            "config": [{"label": "Have you Crit Recently?", "value": "yes",
+                        "setByAssistant": {"critChance": 15, "hitsPerSecond": 2.26, "noCritIn4sPercent": 23}}],
+            "mechanicsNotCalculated": [
+                {"mechanic": "Stealth", "usedBy": ["Shroud"], "pobSetting": "Are you in Stealth?", "dpsPercentWithSetting": 0},
+                {"mechanic": "Ambush", "usedBy": ["Blade of Night"]}]})
+        self.assertIn("23 %", out["assistant_assumption"])
+        self.assertIn("+0.0 %", out["mechanics_not_calculated"][0])
+        self.assertIn("no setting", out["mechanics_not_calculated"][1])
+
+    def test_mana_fixes_mark_leech_and_life_cost(self):
+        out = mana_fixes({"mainSkill": "Blade of Night", "spiritFree": 10, "balance": -34.1, "options": [
+            {"support": "Lifetap", "tier": 2, "inSkill": "Blade of Night", "spiritLeft": 10, "regenerationChange": 0,
+             "costChange": -74.6, "leechWhileHittingChange": 0, "lifeCostPerSecondChange": 97.2, "dpsPercent": 0, "usedSupports": 4},
+            {"support": "Mana Leech", "tier": 2, "inSkill": "Blade of Night", "spiritLeft": 10, "regenerationChange": 0,
+             "costChange": 0, "leechWhileHittingChange": 16.3, "lifeCostPerSecondChange": 0, "dpsPercent": 0, "usedSupports": 4}]})
+        self.assertIn("life per second instead", out["supports_that_help"][0])
+        self.assertIn("only while hitting", out["supports_that_help"][1])
 
 
 if __name__ == "__main__":

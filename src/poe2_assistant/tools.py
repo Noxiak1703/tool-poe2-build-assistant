@@ -290,6 +290,23 @@ def condense_overview(r: dict) -> dict:
     out["main_damage_skill_dps"] = (r.get("dps") or {}).get(main, {}).get("dps")
     if main != r.get("mainSkill"):
         out["skill_selected_in_pob_deals_no_damage"] = r.get("mainSkill")
+    mech = out.get("mechanicsNotCalculated") or []
+    if mech:
+        out["mechanics_not_calculated"] = [
+            f"{m['mechanic']} (used by {', '.join(m['usedBy'])})"
+            + (f"; PoB's setting '{m['pobSetting']}' changes main skill damage by {m['dpsPercentWithSetting']:+.1f} %"
+               if m.get("pobSetting") else "; PoB has no setting for it")
+            for m in mech]
+        out["mechanics_note"] = ("PoB does not calculate these mechanics, or only partly, so the build's real damage is "
+                                 "higher than PoB's number. Nodes, gems and items that feed them show too little value. "
+                                 "The tool has no estimate of how much: name the mechanic, do not guess a number.")
+    crit = next((c for c in out.get("config") or [] if c.get("setByAssistant")), None)
+    if crit:
+        out["assistant_assumption"] = (
+            f"'Have you Crit Recently?' is switched on: {crit['setByAssistant']['critChance']} % crit chance at "
+            f"{crit['setByAssistant']['hitsPerSecond']} hits per second leaves a 4-second gap without a crit only "
+            f"{crit['setByAssistant']['noCritIn4sPercent']} % of the time, so bonuses for 'no Critical Hit recently' are not counted. "
+            "All damage numbers of the tool use this; PoB's own window shows more.")
     return out
 
 
@@ -369,8 +386,9 @@ def condense_respec(r: dict) -> dict:
         "respec_suggestion": {k: v for k, v in (r.get("respec") or {}).items() if k != "tried"},
         "mana_balance_per_second": r.get("manaBalance"),
         "note": "Nodes in not_calculated_by_pob show 0 % because PoB does not model their mechanic (Ambush, Darkness, "
-                "Stealth, Shades, High Alert, Impale). They are often the core of a build: never recommend removing them "
-                "for being worthless. The respec keeps the tree connected; quest reward nodes are not counted as points. "
+                "Stealth, Shades, Jagged Edge shards, High Alert, Impale). They are often the core of a build: never recommend "
+                "removing them for being worthless. Values already assume 'Crit Recently' where the build crits often "
+                "(see assistant_assumption in build_overview), so 'no Critical Hit recently' bonuses count as 0. The respec keeps the tree connected; quest reward nodes are not counted as points. "
                 "With a negative mana balance it does not remove nodes that would make the balance worse by more than 1 per second.",
     }
 
@@ -673,6 +691,33 @@ def weak_spots(overview: dict) -> dict:
     }
 
 
+def mana_fixes(r: dict) -> dict:
+    """Supports that improve the mana balance, from gems.lua mode "mana"."""
+    if "error" in r:
+        return r
+    lines = []
+    for o in r.get("options") or []:
+        parts = []
+        if o["regenerationChange"]:
+            parts.append(f"regeneration {o['regenerationChange']:+.1f}/s")
+        if o["costChange"]:
+            parts.append(f"mana cost {o['costChange']:+.1f}/s")
+        if o["leechWhileHittingChange"]:
+            parts.append(f"mana leech {o['leechWhileHittingChange']:+.1f}/s, only while hitting")
+        if o.get("lifeCostPerSecondChange"):
+            parts.append(f"costs {o['lifeCostPerSecondChange']:+.1f} life per second instead")
+        lines.append(f"{o['support']} (tier {o['tier']}) in {o['inSkill']}: " + ", ".join(parts)
+                     + f"; damage {o['dpsPercent']:+.1f} %; spirit left {o['spiritLeft']:g}"
+                     + f"; needs a free support socket ({o['usedSupports']} supports in use there)")
+    return {
+        "main_skill": r.get("mainSkill"), "spirit_free": r.get("spiritFree"),
+        "balance_now": r.get("balance"), "leech_while_hitting_now": r.get("leechWhileHitting"),
+        "supports_that_help": lines,
+        "note": "Each support is tried alone in each skill it fits. Regeneration counts all the time; leech only while "
+                "the skill hits. PoB does not know how many support sockets a skill has.",
+    }
+
+
 class Toolbox:
     def __init__(self, pob_path: str, build_xml: str, character_dir: str | None = None):
         self.pob_path = pob_path
@@ -766,6 +811,8 @@ class Toolbox:
                 w["supports_without_damage_effect"] = [f"{x['support']} in {x['skill']}" for x in z.get("supportsWithoutDamage") or []]
                 w["supports_note"] = ("These supports add no damage in PoB. They may still do something PoB does not "
                                       "count; check with gem_options for that skill before replacing them.")
+                if (w.get("mana") or {}).get("balance_without_leech", 0) < 0:
+                    w["mana_fixes"] = mana_fixes(pob.mana_supports(self.pob_path, self.build_xml, config=self.config))
                 return json.dumps(w, ensure_ascii=False)
             if name == "show_plan":
                 return json.dumps(self._plan_view(), ensure_ascii=False)

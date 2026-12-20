@@ -97,6 +97,11 @@ def supports_without_damage(pob_path: str, build_xml: str, config: str | None = 
     return run(pob_path, "gems.lua", os.path.abspath(build_xml), "", "0", "", "zero", timeout=600, config=config)
 
 
+def mana_supports(pob_path: str, build_xml: str, config: str | None = None) -> dict:
+    """Supports that improve the main skill's mana balance when added to any skill (Spirit, leech, regeneration)."""
+    return run(pob_path, "gems.lua", os.path.abspath(build_xml), "", "0", "", "mana", timeout=600, config=config)
+
+
 def tree(pob_path: str, build_xml: str, config: str | None = None) -> dict:
     return run(pob_path, "tree.lua", os.path.abspath(build_xml), config=config)
 

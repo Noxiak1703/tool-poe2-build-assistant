@@ -5,6 +5,8 @@
 --            5 = mode: "zero" lists the supports of every damage skill that add no damage,
 --            6 = extra support sockets to fill (optional): the best combination is built step by step,
 --                and supports that add no damage are replaced first
+--            mode "mana": supports that improve the mana balance of the main damage skill when added to
+--                any skill (e.g. a Spirit support on a persistent buff while Spirit is free)
 local C = dofile(POBTOOL_DIR .. "/common.lua")
 C.loadBuild(POBTOOL_ARGS[1])
 
@@ -42,6 +44,76 @@ if mode == "zero" then
 		end
 	end
 	C.emit({ supportsWithoutDamage = res })
+	return
+end
+if mode == "mana" then
+	local calc0 = build.calcsTab:GetMiscCalculator()
+	local mainIdx, mainName = C.mainDamageGroup(calc0)
+	local function measure()
+		build.mainSocketGroup = mainIdx
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local o = build.calcsTab.mainOutput
+		return { dps = o.CombinedDPS or o.TotalDPS or 0, regen = o.ManaRegenRecovery or 0, cost = o.ManaPerSecondCost or 0,
+			leech = o.ManaLeechGainRate or 0, spirit = o.SpiritUnreserved or 0, life = o.LifePerSecondCost or 0 }
+	end
+	local function r1(v) return math.floor(v * 10 + 0.5) / 10 end
+	local base = measure()
+	local res = {}
+	-- Only supports whose description mentions mana: the others cannot change the balance
+	local pool = {}
+	for _, gemData in pairs(data.gems) do
+		local ge = gemData.grantedEffect
+		if ge and ge.support and not ge.legacy and not ge.hidden and gemData.Tier and gemData.Tier > 0
+			and (ge.description or ""):lower():find("mana", 1, true) then
+			pool[#pool + 1] = gemData
+		end
+	end
+	for _, sg in ipairs(C.skillGroups()) do
+		local g = build.skillsTab.socketGroupList[sg.index]
+		local active = g.displaySkillList and g.displaySkillList[1]
+		local have = {}
+		for _, gem in ipairs(g.gemList or {}) do
+			if gem.gemData then have[gem.gemData.name] = true end
+		end
+		if active then
+			for _, gemData in ipairs(pool) do
+				if not have[gemData.name] and calcLib.canGrantedEffectSupportActiveSkill(gemData.grantedEffect, active) then
+					table.insert(g.gemList, {
+						nameSpec = gemData.name, gemId = gemData.id, skillId = gemData.grantedEffectId,
+						level = gemData.naturalMaxLevel or 1, quality = 0, enabled = true,
+						enableGlobal1 = true, enableGlobal2 = false, count = 1,
+						statSet = { index = 1 }, statSetCalcs = { index = 1 }, corruptLevel = 0 })
+					build.skillsTab:ProcessSocketGroup(g)
+					local ok, m = pcall(measure)
+					table.remove(g.gemList)
+					build.skillsTab:ProcessSocketGroup(g)
+					if ok and m.spirit >= 0 and base.dps > 0 then
+						local regenGain = m.regen - base.regen
+						local costChange = m.cost - base.cost
+						local leechGain = m.leech - base.leech
+						local dpsPct = (m.dps / base.dps - 1) * 100
+						if (regenGain - costChange >= 1 or leechGain >= 1) and dpsPct > -0.5 then
+							res[#res + 1] = { support = gemData.name, tier = gemData.Tier, inSkill = sg.name,
+								spiritLeft = r1(m.spirit), regenerationChange = r1(regenGain), costChange = r1(costChange),
+								leechWhileHittingChange = r1(leechGain), dpsPercent = r1(dpsPct),
+								lifeCostPerSecondChange = r1(m.life - base.life),
+								usedSupports = #(sg.gems) - 1 }
+						end
+					end
+				end
+			end
+		end
+	end
+	local final = measure()
+	if math.abs(final.dps - base.dps) > 0.5 then
+		C.emit({ error = "Internal check failed: the trial supports were not undone." })
+		return
+	end
+	table.sort(res, function(a, b)
+		return (a.regenerationChange - a.costChange) > (b.regenerationChange - b.costChange) end)
+	C.emit({ mainSkill = mainName, spiritFree = r1(base.spirit), regeneration = r1(base.regen), cost = r1(base.cost),
+		leechWhileHitting = r1(base.leech), balance = r1(base.regen - base.cost), options = res })
 	return
 end
 local calc = build.calcsTab:GetMiscCalculator()

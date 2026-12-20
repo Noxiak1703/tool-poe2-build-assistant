@@ -186,8 +186,13 @@ def make_handler(app: App):
                     skill = q.get("skill") or ""
                     max_tier = int(q.get("maxTier") or 0)
                     extra = int(q.get("extra") or 0)
-                    return c.cached(f"gems:{skill}:{max_tier}:{extra}", lambda: pob.gem_options(
+                    r = c.cached(f"gems:{skill}:{max_tier}:{extra}", lambda: pob.gem_options(
                         c.cfg.pob_path, c.xml, skill, 8, max_tier=max_tier, extra_sockets=extra, config=tb.config))
+                    mana = (weak_spots(c.cached("overview", tb.overview)).get("mana") or {})
+                    if "error" not in r and mana.get("balance_without_leech", 0) < 0:
+                        # Negative mana balance: also show supports that help it (Spirit, leech, regeneration)
+                        r = {**r, "manaFixes": c.cached("mana", lambda: pob.mana_supports(c.cfg.pob_path, c.xml, config=tb.config))}
+                    return r
                 if what == "plan":
                     return json.loads(tb.run("show_plan", {}))
                 if what == "history":

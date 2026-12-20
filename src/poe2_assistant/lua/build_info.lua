@@ -5,7 +5,8 @@ C.loadBuild(POBTOOL_ARGS[1])
 
 local calc = build.calcsTab:GetMiscCalculator()
 -- Stats with the main damage skill, so skill-dependent values such as leech are filled in
-local base = calc({ mainSocketGroup = (C.mainDamageGroup(calc)) })
+local mainIdx = C.mainDamageGroup(calc)
+local base = calc({ mainSocketGroup = mainIdx })
 
 local equipment = {}
 for _, slot in ipairs(build.itemsTab.orderedSlots) do
@@ -32,5 +33,6 @@ C.emit({
 	emptySlots = emptySlots,
 	skills = C.skillGroups(),
 	config = C.configSettings(),
+	mechanicsNotCalculated = C.uncalculatedMechanics(mainIdx, base.CombinedDPS or base.TotalDPS),
 	points = (build.spec:CountAllocNodes()),  -- passive points as PoB counts them
 })

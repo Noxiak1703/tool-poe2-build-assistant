@@ -73,8 +73,11 @@ end
 
 function M.applyConfigOverlay()
 	local p = os.getenv("POBTOOL_CONFIG")
-	if not p or p == "" then return end
 	local overlay = {}
+	if not p or p == "" then
+		M.realisticConditions(overlay)
+		return
+	end
 	local f = io.open(p, "rb")
 	if f then
 		local d = require("dkjson").decode(f:read("*a"))
@@ -119,6 +122,34 @@ function M.applyConfigOverlay()
 		end
 	end
 	cfg:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	M.realisticConditions(overlay)
+end
+
+-- Conditions PoB leaves off by default although they are almost always true in play.
+-- "Crit Recently": if the main skill is very likely to crit within 4 seconds, nodes that only work
+-- "if you haven't dealt a Critical Hit Recently" are practically never active, but PoB counts them.
+-- Rule: chance of no crit in 4 s = (1 - crit chance) ^ (hits per second * 4); at 25 % or less
+-- the tool switches "Have you Crit Recently?" on. quests.json can set conditionCritRecently itself.
+M.CRIT_RECENTLY_MAX_NO_CRIT = 0.25
+M.setByAssistant = {}
+function M.realisticConditions(overlay)
+	local input = build.configTab.input
+	if overlay.conditionCritRecently ~= nil or input.conditionCritRecently then return end
+	local calc = build.calcsTab:GetMiscCalculator()
+	local ok, o = pcall(calc, { mainSocketGroup = M.mainDamageGroup(calc) })
+	if not ok or type(o) ~= "table" then return end
+	local crit = (o.CritChance or 0) / 100
+	local hits = o.HitSpeed or o.Speed or 0
+	if crit <= 0 or hits <= 0 then return end
+	local noCrit = (1 - math.min(crit, 1)) ^ (hits * 4)
+	if noCrit > M.CRIT_RECENTLY_MAX_NO_CRIT then return end
+	input.conditionCritRecently = true
+	M.setByAssistant.conditionCritRecently = { critChance = math.floor(crit * 100 + 0.5),
+		hitsPerSecond = math.floor(hits * 100 + 0.5) / 100, noCritIn4sPercent = math.floor(noCrit * 100 + 0.5),
+		reason = "nodes that need 'no Critical Hit recently' are practically never active" }
+	build.configTab:BuildModList()
 	build.buildFlag = true
 	runCallback("OnFrame")
 end
@@ -260,7 +291,82 @@ function M.configSettings()
 					if o.val == val then val = tostring(o.label):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "") end
 				end
 			end
-			res[#res + 1] = { label = label, value = val == true and "yes" or tostring(val) }
+			res[#res + 1] = { label = label, value = val == true and "yes" or tostring(val),
+				setByAssistant = M.setByAssistant[v.var] }
+		end
+	end
+	return res
+end
+
+-- Mechanics the build uses that PoB does not calculate (or only partly). Found by words in the
+-- allocated nodes, the skill gems' descriptions and the equipped items. Where PoB has a setting for
+-- the mechanic, the tool switches it on once and reports how much the main skill's damage changes:
+-- 0 % means PoB counts nothing for it in this build.
+M.MECHANICS = {
+	{ name = "Ambush", words = { "ambush" } },
+	{ name = "Darkness", words = { "darkness" } },
+	{ name = "Shades", words = { "shade" } },
+	{ name = "Stealth", words = { "stealth" }, setting = "conditionInStealth", settingLabel = "Are you in Stealth?" },
+	{ name = "Jagged Edge shards", words = { "in shards" } },
+}
+function M.uncalculatedMechanics(mainIdx, baseDps)
+	local texts = {}  -- { source, text }
+	for _, n in pairs(build.spec.allocNodes or {}) do
+		if not M.isQuestNode(n) then
+			for _, l in ipairs(n.sd or {}) do texts[#texts + 1] = { n.dn, l } end
+		end
+	end
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		if g.enabled ~= false then
+			for _, gem in ipairs(g.gemList or {}) do
+				local ge = gem.gemData and gem.gemData.grantedEffect
+				if ge and gem.enabled ~= false then
+					texts[#texts + 1] = { ge.name, (ge.description or "") }
+				end
+			end
+		end
+	end
+	for _, slot in ipairs(build.itemsTab.orderedSlots) do
+		local item = M.equipped(slot.slotName)
+		if item then
+			for _, list in ipairs({ item.implicitModLines or {}, item.explicitModLines or {} }) do
+				for _, ml in ipairs(list) do texts[#texts + 1] = { item.name, ml.line or "" } end
+			end
+		end
+	end
+	local res = {}
+	for _, m in ipairs(M.MECHANICS) do
+		local sources, seen = {}, {}
+		for _, t in ipairs(texts) do
+			local low = t[2]:lower()
+			for _, w in ipairs(m.words) do
+				if low:find(w, 1, true) and not seen[t[1]] then
+					seen[t[1]] = true
+					sources[#sources + 1] = t[1]
+				end
+			end
+		end
+		if #sources > 0 then
+			table.sort(sources)
+			local e = { mechanic = m.name, usedBy = sources }
+			local input = build.configTab.input
+			if m.setting and not input[m.setting] and baseDps and baseDps > 0 then
+				input[m.setting] = true
+				build.configTab:BuildModList()
+				build.buildFlag = true
+				runCallback("OnFrame")
+				local ok, o = pcall(build.calcsTab:GetMiscCalculator(), { mainSocketGroup = mainIdx })
+				input[m.setting] = nil
+				build.configTab:BuildModList()
+				build.buildFlag = true
+				runCallback("OnFrame")
+				if ok and o then
+					local dps = o.CombinedDPS or o.TotalDPS or 0
+					e.pobSetting = m.settingLabel
+					e.dpsPercentWithSetting = math.floor((dps / baseDps - 1) * 1000 + 0.5) / 10
+				end
+			end
+			res[#res + 1] = e
 		end
 	end
 	return res

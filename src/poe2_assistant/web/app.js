@@ -163,6 +163,8 @@ function renderOverview() {
     `<section class="panel hero ov-hero"><div class="hero-main"><div class="skill">${esc(o.main_damage_skill || t("No damage skill"))}</div>` +
       `<div class="value">${fmt(o.main_damage_skill_dps)}<small>DPS</small></div>` +
       (o.skill_selected_in_pob_deals_no_damage ? `<div class="note">${esc(t("The skill selected in PoB ({skill}) deals no damage, so the strongest damage skill is shown.", { skill: o.skill_selected_in_pob_deals_no_damage }))}</div>` : "") +
+      ((o.config || []).some((c) => c.setByAssistant) ? `<div class="note">${esc(t("Counted as critting regularly, so bonuses for 'no Critical Hit recently' are left out. PoB's own window shows more."))}</div>` : "") +
+      ((o.mechanicsNotCalculated || []).length ? `<div class="note">${esc(t("Not in this number (PoB does not calculate it): {list}", { list: o.mechanicsNotCalculated.map((m) => t(m.mechanic)).join(", ") }))}</div>` : "") +
       `</div><div class="rows hero-skills">${skills.map(([n, d]) =>
         `<div class="row"><span class="n">${esc(n)}</span><span class="v">${fmt(d.dps)}</span></div>`).join("")}</div></section>` +
     `<section class="panel ov-def"><h2>${t("Defence")}</h2><div class="kvs three">` +
@@ -368,7 +370,21 @@ function renderGems() {
         (g.bestToAdd || []).map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v ${x.usageCondition ? "muted" : "pos"}">${x.usageCondition ? t("up to ") : ""}${pct(x.dpsPercentIfAdded)}</span>` +
           `<span class="d">${t("tier {n}", { n: x.tier })}${manaNote(g, x)}${x.replacesSameFamily ? ` · ${esc(t("same family as {gem}", { gem: x.replacesSameFamily }))}` : ""}${x.usedInOtherSkills ? ` · ${esc(t("lineage, used in {list}", { list: x.usedInOtherSkills.join(", ") }))}` : ""}${usageNote(x)}</span></div>`).join("") + `</div></section>` +
       ((g.config || []).length ? `<section class="panel"><h2>${t("PoB calculates with these settings")}</h2><div class="note" style="margin:0 0 8px">${t("From the build's Configuration tab. Change them in PoB if they do not match how you play.")}</div><div class="rows">` +
-        g.config.map((c) => `<div class="row"><span class="n">${esc(c.label)}</span><span class="v muted" style="font-family:var(--ui)">${esc(String(c.value).split("\n")[0])}</span></div>`).join("") + `</div></section>` : "") +
+        g.config.map((c) => `<div class="row"><span class="n">${esc(c.label)}` +
+          (c.setByAssistant ? `<div class="note" style="margin:2px 0 0">${esc(t("Set by the assistant: {crit} % crit chance at {hits} hits per second, so a 4-second gap without a crit happens only {none} % of the time. PoB would otherwise count bonuses for 'no Critical Hit recently'.", { crit: c.setByAssistant.critChance, hits: c.setByAssistant.hitsPerSecond, none: c.setByAssistant.noCritIn4sPercent }))}</div>` : "") +
+          `</span><span class="v muted" style="font-family:var(--ui)">${esc(String(c.value).split("\n")[0])}</span></div>`).join("") + `</div></section>` : "") +
+      (g.manaFixes && !g.manaFixes.error && (g.manaFixes.options || []).length ? `<section class="panel"><h2>${t("Mana is short")}<span class="sub">${esc(t("{skill}: balance {b}/s, {s} spirit free", { skill: g.manaFixes.mainSkill, b: fmt(g.manaFixes.balance, 1), s: fmt(g.manaFixes.spiritFree) }))}</span></h2>` +
+        `<div class="note" style="margin:0 0 8px">${t("Each support tried alone in every skill it fits. It needs a free support socket there.")}</div><div class="rows">` +
+        g.manaFixes.options.map((x) => {
+          const parts = [];
+          if (x.regenerationChange) parts.push(t("regeneration {v}/s", { v: fmt(x.regenerationChange, 1) }));
+          if (x.costChange) parts.push(t("cost {v}/s", { v: fmt(x.costChange, 1) }));
+          if (x.leechWhileHittingChange) parts.push(t("leech {v}/s while hitting", { v: fmt(x.leechWhileHittingChange, 1) }));
+          if (x.lifeCostPerSecondChange) parts.push(t("pays {v} life/s instead", { v: fmt(x.lifeCostPerSecondChange, 1) }));
+          return `<div class="row"><span class="n">${esc(x.support)} <span class="muted">${esc(t("in {skill}", { skill: x.inSkill }))}</span></span>` +
+            `<span class="v ${x.lifeCostPerSecondChange ? "warn-text" : "pos"}">${esc(parts.join(" · "))}</span>` +
+            `<span class="d">${t("tier {n}", { n: x.tier })} · ${esc(t("{n} spirit left", { n: fmt(x.spiritLeft) }))} · ${esc(t("{n} supports in use", { n: x.usedSupports }))}</span></div>`;
+        }).join("") + `</div></section>` : "") +
       ((g.unverifiedAvailability || []).length ? `<section class="panel"><h2>${t("Check in game first")}</h2>` +
         `<div class="warnbox">${t("These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.")}</div><div class="rows">` +
         g.unverifiedAvailability.map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v muted">${pct(x.dpsPercentIfAdded)}</span></div>`).join("") + `</div></section>` : "") +
