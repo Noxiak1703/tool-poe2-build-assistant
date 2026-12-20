@@ -160,7 +160,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "total_support_sockets": {"type": "integer", "description": "Only when the skill gets more support sockets (e.g. 4 after a Greater Jeweller's Orb): the best combination of supports for that many sockets is calculated together."},
+                    "total_support_sockets": {"type": "integer", "description": "Only when the skill gets more support sockets (3rd from a Lesser, 4th from a Greater, 5th from a Perfect Jeweller's Orb; at most 5): the best combination of supports for that many sockets is calculated together."},
                     "max_tier": {"type": "integer", "description": "Only consider supports up to this gem tier (e.g. 5 for uncut supports of tier 1-5). Optional."},
                     "skill": {"type": "string",
                               "description": "Skill gem name, e.g. 'Blade of Night'. Leave out for the main damage skill."},
@@ -585,7 +585,27 @@ def _usage_warning(c: dict) -> str:
             f"as if always active. Gem text: {c['usageCondition']}]")
 
 
+def condense_utility_supports(r: dict) -> dict:
+    """A skill without damage: the supports PoB allows, by the part of the skill they apply to."""
+    by_part: dict[str, list[str]] = {}
+    for a in r.get("allowedSupports") or []:
+        for part in a.get("appliesTo") or []:
+            by_part.setdefault(part, []).append(f"{a['name']} (tier {a['tier']})")
+    return {
+        "skill": r.get("skill"),
+        "deals_no_damage": True,
+        "current_supports": [f"{c['name']}: applies to {', '.join(c['appliesTo']) or 'NOTHING (PoB does not apply it here)'}"
+                             for c in r.get("currentSupports") or []],
+        "allowed_supports_by_part": by_part,
+        "note": "PoB cannot rate these supports by damage. Describe what they do only from their gem text (call gem_options "
+                "for a damaging skill, or ask the player to read the gem in game); do not rank them by guesswork. A part such "
+                "as a triggered attack can be supported even if the skill itself deals no damage.",
+    }
+
+
 def condense_gems(r: dict, mana_regen: float | None = None, supports_per_skill: dict | None = None) -> dict:
+    if r.get("noDamage"):
+        return condense_utility_supports(r)
     if "error" in r:
         return r
     base_mana = r.get("manaPerSecond")
@@ -694,6 +714,22 @@ def weak_spots(overview: dict) -> dict:
     }
 
 
+# Jeweller's Orbs SET a skill gem's support sockets (in-game text, confirmed by the user): Lesser to 3,
+# Greater to 4, Perfect to 5, each only on gems with fewer. One Greater is enough for 4 sockets.
+# Perfect is from game data and has not been seen in game yet. 5 is the maximum.
+MAX_SUPPORT_SOCKETS = 5
+JEWELLER = {3: "Lesser Jeweller's Orb", 4: "Greater Jeweller's Orb", 5: "Perfect Jeweller's Orb"}
+
+
+def socket_need(n: int) -> str:
+    """What support socket number n takes."""
+    if n > MAX_SUPPORT_SOCKETS:
+        return f"a skill gem has at most {MAX_SUPPORT_SOCKETS} support sockets, so only as a swap"
+    if n in JEWELLER:
+        return f"support socket {n}: free already, or a {JEWELLER[n]} (sets the gem to {n} sockets)"
+    return f"support socket {n}"
+
+
 def mana_fixes(r: dict) -> dict:
     """Supports that improve the mana balance, from gems.lua mode "mana"."""
     if "error" in r:
@@ -714,7 +750,7 @@ def mana_fixes(r: dict) -> dict:
         sw = o.get("orSwap")
         lines.append(f"{o['support']} (tier {o['tier']}) in {o['inSkill']}: " + ", ".join(parts)
                      + f"; damage {o['dpsPercent']:+.1f} %; spirit left {o['spiritLeft']:g}"
-                     + f"; needs a free support socket ({o['usedSupports']} supports in use there)"
+                     + f"; {o['usedSupports']} supports in use there, so it needs {socket_need(o['usedSupports'] + 1)}"
                      + (f"; without a free socket it replaces {sw['replaces']}: damage {sw['dpsPercent']:+.1f} %"
                         + (f", leech {sw['leechWhileHittingChange']:+.1f}/s while hitting" if sw.get("leechWhileHittingChange") else "")
                         + (f", regeneration {sw['regenerationChange']:+.1f}/s" if sw.get("regenerationChange") else "")
@@ -726,7 +762,8 @@ def mana_fixes(r: dict) -> dict:
         "supports_that_help": lines,
         "note": "Each support is tried alone in each skill it fits, added and as a swap for the current support whose "
                 "loss hurts the least. Regeneration counts all the time; leech only while the skill hits. PoB does not know "
-                "how many support sockets a skill gem has, so ask the player whether a socket is free. A swap with 0 % "
+                "how many support sockets a skill gem has, so ask the player whether a socket is free (a Lesser, Greater or Perfect "
+                "Jeweller's Orb sets a gem to 3, 4 or 5 sockets). A swap with 0 % "
                 "damage can still lose an effect PoB does not rate by damage (e.g. duration or cooldown of a buff).",
     }
 
@@ -824,6 +861,9 @@ class Toolbox:
                 w["supports_without_damage_effect"] = [f"{x['support']} in {x['skill']}" for x in z.get("supportsWithoutDamage") or []]
                 w["supports_note"] = ("These supports add no damage in PoB. They may still do something PoB does not "
                                       "count; check with gem_options for that skill before replacing them.")
+                if z.get("supportsNotApplying"):
+                    w["supports_that_do_nothing"] = [f"{x['support']} in {x['skill']}: PoB applies it to no part of that skill"
+                                                     for x in z["supportsNotApplying"]]
                 if (w.get("mana") or {}).get("balance_without_leech", 0) < 0:
                     w["mana_fixes"] = mana_fixes(pob.mana_supports(self.pob_path, self.build_xml, config=self.config))
                 return json.dumps(w, ensure_ascii=False)
@@ -900,8 +940,13 @@ class Toolbox:
                 extra = max(0, total - (in_use or 0)) if total else 0
                 r = pob.gem_options(self.pob_path, self.build_xml, skill, max_tier=int(args.get("max_tier") or 0),
                                     extra_sockets=extra, config=self.config)
-                return json.dumps(condense_gems(r, (ov.get("stats") or {}).get("ManaRegenRecovery"), per_skill),
-                                  ensure_ascii=False)
+                out = condense_gems(r, (ov.get("stats") or {}).get("ManaRegenRecovery"), per_skill)
+                if total and "error" not in out:
+                    out["sockets_needed"] = (
+                        f"{total} support sockets: one {JEWELLER[total]} sets the gem to {total}, unless it has them already"
+                        if total in JEWELLER else f"{total} support sockets: no orb needed"
+                        if total <= MAX_SUPPORT_SOCKETS else f"not possible: at most {MAX_SUPPORT_SOCKETS} support sockets")
+                return json.dumps(out, ensure_ascii=False)
             return json.dumps({"error": f"Unknown tool: {name}"})
         except (pob.PobError, PlanError, ValueError) as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)

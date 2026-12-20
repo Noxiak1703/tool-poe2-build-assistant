@@ -82,12 +82,19 @@ const TRANSLATIONS = {
       "Vom Assistenten gesetzt: {crit} % Crit-Chance bei {hits} Treffern pro Sekunde, 4 Sekunden ohne Crit kommen nur in {none} % der Zeit vor. Sonst würde PoB Boni für „kein kritischer Treffer in letzter Zeit“ mitzählen.",
     "From the build's Configuration tab. Change them in PoB if they do not match how you play.":
       "Aus dem Configuration-Tab des Builds. Ändere sie in PoB, wenn sie nicht zu deiner Spielweise passen.",
+    "deals no damage in PoB": "macht in PoB keinen Schaden",
+    "PoB cannot rate supports for it by damage. Here is what PoB allows; read the gem texts and decide in game.":
+      "PoB kann Supports dafür nicht nach Schaden bewerten. Hier steht, was PoB erlaubt; lies die Gem-Texte und entscheide im Spiel.",
+    "applies to {part}": "wirkt auf {part}", "PoB applies it to nothing here": "PoB wendet ihn hier auf nichts an",
+    "Allowed for {part} ({n})": "Erlaubt für {part} ({n})",
     "Mana is short": "Mana reicht nicht", "{skill}: balance {b}/s, {s} spirit free": "{skill}: Bilanz {b}/s, {s} Geist frei",
     "Each support tried alone in every skill it fits: in a free socket, or instead of the support whose loss hurts the least.":
       "Jeder Support einzeln in jeder passenden Fertigkeit probiert: in einem freien Sockel oder statt des Supports, dessen Verlust am wenigsten kostet.",
     "regeneration {v}/s": "Regeneration {v}/s", "cost {v}/s": "Kosten {v}/s", "leech {v}/s while hitting": "Raub {v}/s beim Treffen",
     "pays {v} life/s instead": "kostet stattdessen {v} Leben/s", "in {skill}": "in {skill}", "{n} spirit left": "{n} Geist übrig",
-    "{n} supports in use": "{n} Supports belegt", "more than your life regeneration": "mehr als deine Lebensregeneration",
+    "{n} supports in use": "{n} Supports belegt", "no further socket possible": "kein weiterer Sockel möglich",
+    "socket {n}: a {orb}, if not free yet": "Sockel {n}: ein {orb}, falls noch nicht frei",
+    "Lesser Jeweller's Orb": "Lesser Jeweller's Orb", "Greater Jeweller's Orb": "Greater Jeweller's Orb", "Perfect Jeweller's Orb": "Perfect Jeweller's Orb", "more than your life regeneration": "mehr als deine Lebensregeneration",
     "without a free socket: replaces {gem}, damage {d}": "ohne freien Sockel statt {gem}, Schaden {d}",
     "Check in game first": "Erst im Spiel prüfen",
     "These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.":

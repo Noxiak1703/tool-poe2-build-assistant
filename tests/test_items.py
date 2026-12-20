@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from poe2_assistant.agent import extract_items  # noqa: E402
 from poe2_assistant.tools import (  # noqa: E402
-    condense_comparison, condense_gems, condense_overview, condense_passive_node, condense_passives, mana_fixes)
+    condense_comparison, condense_gems, condense_overview, condense_passive_node, condense_passives, mana_fixes, socket_need)
 
 DAGGER = """Item Class: Daggers
 Rarity: Rare
@@ -261,6 +261,22 @@ class Assumptions(unittest.TestCase):
         self.assertIn("life drains", out["supports_that_help"][0])
         self.assertIn("only while hitting", out["supports_that_help"][1])
         self.assertIn("replaces Close Combat II: damage -17.5 %", out["supports_that_help"][1])
+        self.assertIn("Perfect Jeweller's Orb", out["supports_that_help"][1])
+
+    def test_skill_without_damage_lists_allowed_supports(self):
+        out = condense_gems({"error": "no damage", "noDamage": True, "skill": "Bloodstalker",
+                             "currentSupports": [{"name": "Retreat I", "appliesTo": ["Death's Dagger"]},
+                                                 {"name": "Odd One", "appliesTo": []}],
+                             "allowedSupports": [{"name": "Reprieve", "tier": 2, "appliesTo": ["Bloodstalker"]}]})
+        self.assertTrue(out["deals_no_damage"])
+        self.assertIn("Death's Dagger", out["current_supports"][0])
+        self.assertIn("NOTHING", out["current_supports"][1])
+        self.assertEqual(out["allowed_supports_by_part"], {"Bloodstalker": ["Reprieve (tier 2)"]})
+
+    def test_socket_need(self):
+        self.assertIn("Lesser", socket_need(3))
+        self.assertIn("Greater", socket_need(4))
+        self.assertIn("only as a swap", socket_need(6))
 
 
 if __name__ == "__main__":

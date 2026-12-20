@@ -43,7 +43,23 @@ if mode == "zero" then
 			d()
 		end
 	end
-	C.emit({ supportsWithoutDamage = res })
+	-- Supports PoB does not apply to any active skill of their group (they do nothing there)
+	local notApplying = {}
+	for _, sg in ipairs(C.skillGroups()) do
+		local g = build.skillsTab.socketGroupList[sg.index]
+		local actives = g.displaySkillList or {}
+		for _, gem in ipairs(g.gemList or {}) do
+			local ge = gem.gemData and gem.gemData.grantedEffect
+			if ge and ge.support and gem.enabled ~= false and #actives > 0 then
+				local fits = false
+				for _, a in ipairs(actives) do
+					if calcLib.canGrantedEffectSupportActiveSkill(ge, a) then fits = true end
+				end
+				if not fits then notApplying[#notApplying + 1] = { skill = sg.name, support = gem.nameSpec } end
+			end
+		end
+	end
+	C.emit({ supportsWithoutDamage = res, supportsNotApplying = notApplying })
 	return
 end
 if mode == "mana" then
@@ -172,7 +188,43 @@ end
 local base = dps()
 local baseMana = lastMana
 if base <= 0 then
-	C.emit({ error = "'" .. skillName .. "' deals no damage in PoB, so supports cannot be rated by damage." })
+	-- No damage to rate by: list the supports PoB allows for this skill (any part of it, e.g. a triggered
+	-- attack), with their description and the part they apply to
+	local actives = group.displaySkillList or {}
+	local function partsFor(ge)
+		local parts, seenPart = {}, {}
+		for _, a in ipairs(actives) do
+			local n = a.activeEffect.grantedEffect.name
+			if not seenPart[n] and calcLib.canGrantedEffectSupportActiveSkill(ge, a) then
+				seenPart[n] = true
+				parts[#parts + 1] = n
+			end
+		end
+		return parts
+	end
+	local allowed, current, seen = {}, {}, {}
+	for _, gem in ipairs(group.gemList or {}) do
+		local ge = gem.gemData and gem.gemData.grantedEffect
+		if ge and ge.support then
+			local parts = partsFor(ge)
+			current[#current + 1] = { name = gem.nameSpec, enabled = gem.enabled ~= false, appliesTo = parts }
+			seen[gem.gemData.name] = true
+		end
+	end
+	for _, gemData in pairs(data.gems) do
+		local ge = gemData.grantedEffect
+		if ge and ge.support and not ge.legacy and not ge.hidden and gemData.Tier and gemData.Tier > 0 and not seen[gemData.name] then
+			seen[gemData.name] = true
+			local parts = partsFor(ge)
+			if #parts > 0 then
+				allowed[#allowed + 1] = { name = gemData.name, tier = gemData.Tier, description = ge.description, appliesTo = parts }
+			end
+		end
+	end
+	table.sort(allowed, function(a, b) return a.name < b.name end)
+	C.emit({ error = "'" .. skillName .. "' deals no damage in PoB, so supports cannot be rated by damage.",
+		noDamage = true, skill = skillName, currentSupports = current, allowedSupports = allowed,
+		config = C.configSettings() })
 	return
 end
 local activeSkill = group.displaySkillList and group.displaySkillList[1]

@@ -328,10 +328,12 @@ function supportsInUse(skill) {
   const g = (S.ov?.skills || []).find((x) => x.name === skill);
   return g ? g.gems.filter((x) => x.support && x.enabled).length : 0;
 }
+// These orbs SET a skill gem to 3, 4 or 5 support sockets (5 is the maximum)
+const JEWELLER = { 3: "Lesser Jeweller's Orb", 4: "Greater Jeweller's Orb", 5: "Perfect Jeweller's Orb" };
 function gemSocketOptions(skill) {
   const n = supportsInUse(skill);
   return Array.from({ length: Math.max(0, 6 - n) }, (_, i) => n + i).map((v) =>
-    `<option value="${v}" ${v === (S.gemSockets && S.gemSockets >= n ? S.gemSockets : n) ? "selected" : ""}>${v === n ? t("as now ({n})", { n }) : v}</option>`).join("");
+    `<option value="${v}" ${v === (S.gemSockets && S.gemSockets >= n ? S.gemSockets : n) ? "selected" : ""}>${v === n ? t("as now ({n})", { n }) : JEWELLER[v] ? `${v} (${t(JEWELLER[v])})` : v}</option>`).join("");
 }
 // Mana cost per second of the skill before and after a change (matters when mana runs short)
 const manaNote = (g, x) => (g.manaPerSecond != null && x.manaPerSecond != null && Math.abs(x.manaPerSecond - g.manaPerSecond) >= 0.5)
@@ -349,12 +351,27 @@ function manaPanel(g) {
           return `<div class="row"><span class="n">${esc(x.support)} <span class="muted">${esc(t("in {skill}", { skill: x.inSkill }))}</span></span>` +
             `<span class="v ${x.drainsLife ? "neg" : x.lifeCostPerSecondChange ? "warn-text" : "pos"}">${esc(parts.join(" · "))}</span>` +
             `<span class="d">${t("tier {n}", { n: x.tier })} · ${esc(t("{n} spirit left", { n: fmt(x.spiritLeft) }))} · ${esc(t("{n} supports in use", { n: x.usedSupports }))}` +
+            (x.usedSupports >= 5 ? ` · ${esc(t("no further socket possible"))}` : JEWELLER[x.usedSupports + 1] ? ` · ${esc(t("socket {n}: a {orb}, if not free yet", { n: x.usedSupports + 1, orb: t(JEWELLER[x.usedSupports + 1]) }))}` : "") +
             (x.orSwap ? ` · ${esc(t("without a free socket: replaces {gem}, damage {d}", { gem: x.orSwap.replaces, d: pct(x.orSwap.dpsPercent) }))}` : "") + `</span></div>`;
         }).join("") + `</div></section>` : "");
 }
+// A skill without damage: what its supports apply to, and every support PoB allows, by part of the skill
+function utilityPanel(g) {
+  const parts = {};
+  (g.allowedSupports || []).forEach((a) => (a.appliesTo || []).forEach((p) => (parts[p] = parts[p] || []).push(a)));
+  return `<section class="panel" style="margin-bottom:14px"><h2>${esc(g.skill)}<span class="sub">${t("deals no damage in PoB")}</span></h2>` +
+    `<div class="note" style="margin:0 0 8px">${t("PoB cannot rate supports for it by damage. Here is what PoB allows; read the gem texts and decide in game.")}</div>` +
+    `<div class="rows">` + (g.currentSupports || []).map((c) => `<div class="row"><span class="n">${esc(c.name)}</span>` +
+      `<span class="v ${c.appliesTo.length ? "muted" : "neg"}" style="font-family:var(--ui)">${c.appliesTo.length ? esc(t("applies to {part}", { part: c.appliesTo.join(", ") })) : t("PoB applies it to nothing here")}</span></div>`).join("") + `</div>` +
+    Object.entries(parts).map(([p, list]) => `<details style="margin-top:10px"><summary>${esc(t("Allowed for {part} ({n})", { part: p, n: list.length }))}</summary><div class="rows">` +
+      list.map((a) => `<div class="row"><span class="n">${esc(a.name)} <span class="muted">${t("tier {n}", { n: a.tier })}</span></span><span class="d">${esc(a.description || "")}</span></div>`).join("") +
+      `</div></details>`).join("") + `</section>`;
+}
 function renderGems() {
   const el = $("view-gems"), o = S.ov;
-  const names = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
+  // Damage skills first (strongest on top), then skills without damage (buffs, marks, banners)
+  const dmg = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
+  const names = dmg.concat(o && !o.error ? (o.skills || []).map((x) => x.name).filter((n, i, a) => !dmg.includes(n) && a.indexOf(n) === i) : []);
   const cur = S.gemSkill || $("gemSkill")?.value || o?.main_damage_skill || names[0] || "";
   let html = `<div class="page-head"><h1>${t("Support gems")}</h1><span class="sub">${t("Rated by the skill's damage in Path of Building.")}</span></div>` +
     `<div class="panel" style="margin-bottom:14px"><div class="form"><div class="line">` +
@@ -365,6 +382,7 @@ function renderGems() {
     `<span class="sub" style="align-self:end;padding-bottom:8px">${t("Takes about half a minute.")}</span></div></div></div>`;
   const g = S.gems;
   if (S.gemsBusy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Trying every compatible support in Path of Building…")}</div>`;
+  else if (g?.noDamage) html += utilityPanel(g) + (g.manaFixes ? `<div style="margin-top:14px">${manaPanel(g)}</div>` : "");
   else if (g?.error) html += `<div class="panel err">${esc(g.error)}</div>` + (g.manaFixes ? `<div style="margin-top:14px">${manaPanel(g)}</div>` : "");
   else if (g) {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
