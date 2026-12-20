@@ -152,6 +152,14 @@ const TRANSLATIONS = {
       "Zu {p} % der Zeit aktiv gerechnet ({crit} % Krit-Chance bei {hits} Treffern pro Sekunde gegen ein Einzelziel). In Gruppen kritest du viel früher, dort ist es fast nie aktiv.",
     "Counted as active {p} % of the time ({crit} % crit chance at {hits} hits per second against a single target). In packs you crit much sooner, so it is almost always active there.":
       "Zu {p} % der Zeit aktiv gerechnet ({crit} % Krit-Chance bei {hits} Treffern pro Sekunde gegen ein Einzelziel). In Gruppen kritest du viel früher, dort ist es fast immer aktiv.",
+    "What a replacement needs": "Was ein Ersatz braucht",
+    "Per slot: what the build would miss with the slot empty. A replacement must bring at least this, or another item must make up the gap.":
+      "Pro Slot: was dem Build fehlen würde, wenn der Slot leer wäre. Ein Ersatz muss mindestens das mitbringen, oder ein anderes Item gleicht es aus.",
+    "Resistances needed": "Nötige Widerstände", "Attributes needed": "Nötige Attribute", "none": "keine",
+    "Chaos resistance is {n} % below its maximum, an endgame target: every replacement with chaos resistance helps.":
+      "Chaos-Widerstand liegt {n} % unter dem Maximum, ein Endgame-Ziel: jeder Ersatz mit Chaos-Widerstand hilft.",
+    "Attributes: the replacement's own requirements come on top. Life, EHP and DPS: what the build loses with the slot empty.":
+      "Attribute: die Anforderungen des Ersatzes kommen dazu. Leben, EHP und DPS: was der Build mit leerem Slot verliert.",
     "Counted as never active: you crit too often for it.": "Als nie aktiv gerechnet: du kritest dafür zu oft.",
     "Counted as always active: you crit regularly.": "Als immer aktiv gerechnet: du kritest regelmäßig.",
     "Only on Full Life. Counted because the configuration says you always are.": "Nur bei vollem Leben. Mitgerechnet, weil die Konfiguration sagt, dass du es immer bist.",

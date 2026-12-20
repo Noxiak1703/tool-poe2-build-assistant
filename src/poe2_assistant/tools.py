@@ -154,6 +154,18 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "slot_minimums",
+            "description": "What each equipped item carries: resistances and attributes the build would miss with that slot "
+                           "empty, so a replacement must bring at least that much (minimum values for a trade search), "
+                           "plus the life, EHP and damage the item gives. Use before suggesting an upgrade or trade "
+                           "filters for a slot.",
+            "parameters": {"type": "object", "properties": {
+                "slot": {"type": "string", "description": "Gear slot, e.g. 'Belt' or 'Ring 2' (optional; all slots without)"}}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "gem_options",
             "description": "Calculates in Path of Building how much each current support gem of a skill is worth, which "
                            "other support gems would add the most damage, and the best swap for the weakest support. "
@@ -377,6 +389,49 @@ def appraisal_summary(a: dict, comparison: dict) -> dict:
                 "modifier below the best tier its item level allows. Sell check: at least two top-tier modifiers but no "
                 "gain for you; prices are not known to the tool, the player checks them on the trade site. "
                 "Crafting gains assume a middle roll; chances are unknown (PoB has no roll weights).",
+    }
+
+
+def condense_slot_needs(r: dict, endgame: bool) -> dict:
+    """Per slot: minimum resistances and attributes a replacement needs, and what the worn item gives."""
+    if "error" in r:
+        return r
+    now = r["now"]
+
+    def pct(a, b):
+        return round((a / b - 1) * 100, 1) if b else 0.0
+
+    slots = []
+    for s in r.get("slots") or []:
+        item = s.get("item") or {}
+        entry = {"slot": s["slot"], "item": f"{item.get('name')}, {item.get('base')}".strip(", ")}
+        w = s.get("without")
+        if not w:
+            entry["error"] = s.get("error")
+            slots.append(entry)
+            continue
+        res = w["resistances"]
+        needs = [f"{k} resistance +{res[k]['missing']:g} %" for k in ("Fire", "Cold", "Lightning") if res[k]["missing"] > 0]
+        extra = res["Chaos"]["missing"] - now["resistances"]["Chaos"]["missing"]
+        if endgame and res["Chaos"]["missing"] > 0:
+            needs.append(f"Chaos resistance +{res['Chaos']['missing']:g} % to reach the maximum"
+                         + (f" (+{extra:g} % only to keep today's value)" if extra > 0 else ""))
+        elif extra > 0:
+            needs.append(f"Chaos resistance +{extra:g} % to keep today's value")
+        entry["replacement_needs"] = needs or ["no resistances: the others stay at their maximum"]
+        attrs = {k: v["missing"] for k, v in w["attributes"].items() if v["missing"] > 0}
+        if attrs:
+            entry["attributes_missing_without_it"] = attrs
+        entry["overcap_left_without_it"] = {k: res[k]["overcap"] for k in ("Fire", "Cold", "Lightning")}
+        entry["without_it"] = (f"life {round(w['life'] - now['life'], 1):+g}, EHP {pct(w['ehp'], now['ehp']):+.1f} %, "
+                               f"main skill damage {pct(w['dps'], now['dps']):+.1f} %")
+        slots.append(entry)
+    return {
+        "main_skill": r.get("mainSkill"),
+        "slots": slots,
+        "note": ("replacement_needs are minimums with the slot empty: a replacement must bring at least these "
+                 "resistances, or another item must make up the gap. Its own attribute requirements come on top of "
+                 "attributes_missing_without_it. without_it is what the build loses with the slot empty (life, EHP, damage)."),
     }
 
 
@@ -1066,6 +1121,9 @@ class Toolbox:
             if name == "stat_value":
                 r = pob.stat_value(self.pob_path, self.build_xml, [str(x) for x in args.get("lines") or []], config=self.config)
                 return json.dumps(r, ensure_ascii=False)
+            if name == "slot_minimums":
+                r = pob.slot_needs(self.pob_path, self.build_xml, str(args.get("slot") or ""), config=self.config)
+                return json.dumps(condense_slot_needs(r, is_endgame(self.overview())), ensure_ascii=False)
             if name == "compare_bases":
                 r = pob.craft(self.pob_path, self.build_xml, "bases_compare",
                               {"slot": str(args.get("slot") or ""), "lines": [str(x) for x in args.get("lines") or []],

@@ -112,6 +112,7 @@ function show(v) {
   if (v === "plan") loadPlan();
   if (v === "quests") loadQuests();
   if (v === "craft") loadCraft();
+  if (v === "items") loadSlots();
   if (v === "chat") scrollChat();
   renderView();
 }
@@ -232,10 +233,11 @@ function renderItems() {
       `<div class="grid"><section class="panel span2"><div class="form">` +
       `<textarea id="itemText" placeholder="Item Class: Daggers&#10;Rarity: Rare&#10;…"></textarea>` +
       `<div class="line"><label>${t("Slot")} <select id="itemSlot">${SLOTS.map((s) => `<option value="${s}">${s === "auto" ? t("Automatic") : t(s)}</option>`).join("")}</select></label>` +
-      `<button class="btn primary" id="itemGo" style="align-self:end">${t("Compare")}</button></div></div></section></div><div id="itemResult"></div>`;
+      `<button class="btn primary" id="itemGo" style="align-self:end">${t("Compare")}</button></div></div></section></div><div id="itemResult"></div><div id="slotNeeds"></div>`;
     el.dataset.ready = "1";
     $("itemGo").onclick = compareItem;
   }
+  renderSlotNeeds();
   const r = $("itemResult");
   if (S.cmpBusy) { r.innerHTML = `<div class="busy-line"><span class="dot busy"></span>${t("Calculating in Path of Building…")}</div>`; return; }
   if (!S.cmp) { r.innerHTML = ""; return; }
@@ -297,6 +299,38 @@ function appraisalHtml(a, best) {
   return `<div class="page-head" style="margin-top:22px"><h1>${t("Use, craft or sell?")}</h1></div><div class="grid">${use}${crafting}${sell}${mods}</div>`;
 }
 // A jewel is tried in the jewel sockets of the passive tree (allocated ones and those within reach)
+// What each worn item carries: resistances and attributes the build would miss with the slot empty
+async function loadSlots() {
+  if (!S.char || S.slots) return;
+  S.slots = { busy: true }; renderSlotNeeds();
+  try { S.slots = await call(api("slots")); } catch (e) { S.slots = { error: e.message }; }
+  renderSlotNeeds();
+}
+function renderSlotNeeds() {
+  const el = $("slotNeeds"); if (!el) return;
+  const d = S.slots;
+  let h = `<div class="page-head" style="margin-top:22px"><h1>${t("What a replacement needs")}</h1>` +
+    `<span class="sub">${t("Per slot: what the build would miss with the slot empty. A replacement must bring at least this, or another item must make up the gap.")}</span></div>`;
+  if (!d || d.busy) { el.innerHTML = h + `<div class="busy-line"><span class="dot busy"></span>${t("Calculating in Path of Building…")}</div>`; return; }
+  if (d.error) { el.innerHTML = h + `<div class="panel err">${esc(d.error)}</div>`; return; }
+  const now = d.now, rel = (a, b) => (b ? (a / b - 1) * 100 : 0);
+  const rows = (d.slots || []).map((s) => {
+    if (s.error) return `<tr><td>${esc(t(s.slot))}</td><td colspan="4" class="err">${esc(s.error)}</td></tr>`;
+    const w = s.without, needs = [];
+    for (const k of ["Fire", "Cold", "Lightning"]) if (w.resistances[k].missing > 0) needs.push(`<span class="neg">${esc(t(k))} +${fmt(w.resistances[k].missing)} %</span>`);
+    const chaos = w.resistances.Chaos.missing - now.resistances.Chaos.missing;  // the item's own share
+    if (chaos > 0) needs.push(`<span class="neg">${esc(t("Chaos"))} +${fmt(chaos)} %</span>`);
+    const attrs = Object.entries(w.attributes).filter(([, v]) => v.missing > 0).map(([a, v]) => `<span class="neg">${esc(t(STAT_NAMES[a] || a))} +${fmt(v.missing)}</span>`);
+    return `<tr><td><b>${esc(t(s.slot))}</b><div class="muted" style="font-size:12px">${esc(s.item?.name || "")}</div></td>` +
+      `<td>${needs.join(", ") || `<span class="muted">${t("none")}</span>`}</td>` +
+      `<td>${attrs.join(", ") || `<span class="muted">${t("none")}</span>`}</td>` +
+      `<td class="v">${fmt(w.life - now.life)}</td><td class="v">${pct(rel(w.ehp, now.ehp))}</td><td class="v">${pct(rel(w.dps, now.dps))}</td></tr>`;
+  }).join("");
+  el.innerHTML = h + `<section class="panel"><table class="t"><tr><th>${t("Slot")}</th><th>${t("Resistances needed")}</th><th>${t("Attributes needed")}</th>` +
+    `<th class="v">${t("Life")}</th><th class="v">EHP</th><th class="v">DPS</th></tr>${rows}</table>` +
+    `<div class="note">${d.endgame && now.resistances.Chaos.missing > 0 ? `<span class="warn-text">${esc(t("Chaos resistance is {n} % below its maximum, an endgame target: every replacement with chaos resistance helps.", { n: fmt(now.resistances.Chaos.missing) }))}</span> ` : ""}` +
+    `${esc(t("Attributes: the replacement's own requirements come on top. Life, EHP and DPS: what the build loses with the slot empty."))}</div></section>`;
+}
 function renderJewel(r, c) {
   const opts = c.options || [];
   r.innerHTML = `<div class="page-head" style="margin-top:22px"><h1>${esc(c.item?.name)}</h1>` +
@@ -1298,7 +1332,7 @@ async function pickChar(name) {
   S.char = name; localStorage.setItem("char", name);
   $("charSub").textContent = "";
   const keepError = S.refreshing === false && S.error;  // an import error stays visible after the reload
-  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, plan: null, quests: null, hist: null, heatData: null, error: keepError || null });
+  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, slots: null, plan: null, quests: null, hist: null, heatData: null, error: keepError || null });
   tview = null;
   $("view-items").dataset.ready = "";
   renderView(); renderStatus(); loadChat();
@@ -1312,6 +1346,7 @@ async function pickChar(name) {
   if (S.view === "tree") loadTree();
   if (S.view === "plan") loadPlan();
   if (S.view === "quests") loadQuests();
+  if (S.view === "items") loadSlots();
   CR.data = null; CR.ev = null;
   if (S.view === "craft") CR.bases ? craftLoad() : loadCraft();
 }

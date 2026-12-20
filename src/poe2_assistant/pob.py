@@ -102,6 +102,11 @@ def mana_supports(pob_path: str, build_xml: str, config: str | None = None) -> d
     return run(pob_path, "gems.lua", os.path.abspath(build_xml), "", "0", "", "mana", timeout=600, config=config)
 
 
+def slot_needs(pob_path: str, build_xml: str, slot: str = "", config: str | None = None) -> dict:
+    """Resistances, attributes, life and damage with each equipped slot (or one slot) left empty."""
+    return run(pob_path, "slot_needs.lua", os.path.abspath(build_xml), slot, config=config)
+
+
 def tree(pob_path: str, build_xml: str, config: str | None = None) -> dict:
     return run(pob_path, "tree.lua", os.path.abspath(build_xml), config=config)
 

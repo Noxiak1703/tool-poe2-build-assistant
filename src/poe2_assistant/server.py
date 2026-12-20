@@ -29,7 +29,7 @@ from .__main__ import build_xml, character_settings, read_notes
 from . import importer, poe_api
 from .agent import Assistant, from_trade_site
 from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives, appraisal_summary,
-                    weak_spots)
+                    is_endgame, weak_spots)
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 NAME = re.compile(r"^[\w\- ]{1,64}$")
@@ -178,6 +178,9 @@ def make_handler(app: App):
                     return {**ov, "weak_spots": weak_spots(ov)} if "error" not in ov else ov
                 if what == "craft/bases":
                     return c.cached("craft/bases", lambda: pob.craft(c.cfg.pob_path, c.xml, "bases", config=tb.config))  # cached() locks
+                if what == "slots":
+                    r = c.cached("slots", lambda: pob.slot_needs(c.cfg.pob_path, c.xml, config=tb.config))
+                    return {**r, "endgame": is_endgame(c.cached("overview", tb.overview))} if "error" not in r else r
                 if what == "tree":
                     return c.cached("tree", lambda: pob.tree(c.cfg.pob_path, c.xml, config=tb.config))
                 if what == "passives":

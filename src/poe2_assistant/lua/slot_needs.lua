@@ -1,0 +1,50 @@
+-- What each equipped item carries: the build's resistances, attributes, life and damage with that slot empty.
+-- So a replacement must bring at least the missing resistances and attributes (minimum values for a trade search).
+-- Arguments: 1 = path to the build XML, 2 = slot (optional; all equipment slots by default)
+local C = dofile(POBTOOL_DIR .. "/common.lua")
+C.loadBuild(POBTOOL_ARGS[1])
+
+local SLOTS = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
+local wanted = POBTOOL_ARGS[2]
+if wanted and wanted ~= "" then
+	if not build.itemsTab.slots[wanted] then
+		C.emit({ error = "Unknown slot: " .. wanted .. ". Use one of: " .. table.concat(SLOTS, ", ") })
+		return
+	end
+	SLOTS = { wanted }
+end
+
+local calc = build.calcsTab:GetMiscCalculator()
+local mainIdx, mainName = C.mainDamageGroup(calc)
+local function round(v) return math.floor((v or 0) * 10 + 0.5) / 10 end
+
+local RES = { "Fire", "Cold", "Lightning", "Chaos" }
+local function view(o)
+	local v = { life = round(o.Life), energyShield = round(o.EnergyShield), ehp = round(o.TotalEHP),
+		dps = round(o.CombinedDPS or o.TotalDPS), resistances = {}, attributes = {} }
+	for _, r in ipairs(RES) do
+		v.resistances[r] = { value = round(o[r .. "Resist"]), overcap = round(o[r .. "ResistOverCap"]),
+			missing = round(o["Missing" .. r .. "Resist"]) }
+	end
+	for _, a in ipairs({ "Str", "Dex", "Int" }) do
+		v.attributes[a] = { value = round(o[a]), required = round(o["Req" .. a]),
+			missing = math.max(0, round((o["Req" .. a] or 0) - (o[a] or 0))) }
+	end
+	return v
+end
+
+local base = calc({ mainSocketGroup = mainIdx })
+local result = { mainSkill = mainName, now = view(base), slots = {} }
+for _, slotName in ipairs(SLOTS) do
+	local item = C.equipped(slotName)
+	if item then
+		-- repItem = nil: the slot is calculated empty
+		local ok, o = pcall(calc, { repSlotName = slotName, mainSocketGroup = mainIdx })
+		if ok and o then
+			result.slots[#result.slots + 1] = { slot = slotName, item = C.itemSummary(item), without = view(o) }
+		else
+			result.slots[#result.slots + 1] = { slot = slotName, item = C.itemSummary(item), error = tostring(o) }
+		end
+	end
+end
+C.emit(result)

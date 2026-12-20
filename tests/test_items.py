@@ -201,6 +201,27 @@ class CondensePassives(unittest.TestCase):
         self.assertIn("Full Life", out["best_for_defence"][0]["conditions"][0])
         self.assertNotIn("conditions", condense_passives({"bestForDamage": [_node()], "bestForDefence": []})["best_for_damage"][0])
 
+    def test_slot_minimums(self):
+        from poe2_assistant.tools import condense_slot_needs
+
+        def view(cold, chaos, int_missing=0, life=2300, ehp=7000.0, dps=8000.0):
+            res = {k: {"value": 75, "overcap": 10, "missing": 0} for k in ("Fire", "Cold", "Lightning")}
+            res["Cold"] = {"value": 75 - cold, "overcap": 0, "missing": cold}
+            res["Chaos"] = {"value": 75 - chaos, "overcap": 0, "missing": chaos}
+            attrs = {a: {"value": 50, "required": 50, "missing": 0} for a in ("Str", "Dex")}
+            attrs["Int"] = {"value": 50, "required": 50 + int_missing, "missing": int_missing}
+            return {"life": life, "ehp": ehp, "dps": dps, "resistances": res, "attributes": attrs}
+
+        r = {"mainSkill": "Stab", "now": view(0, 49),
+             "slots": [{"slot": "Belt", "item": {"name": "Grip", "base": "Heavy Belt"},
+                        "without": view(17, 70, int_missing=21, life=2200, ehp=6300.0)}]}
+        s = condense_slot_needs(r, endgame=False)["slots"][0]
+        self.assertEqual(s["replacement_needs"], ["Cold resistance +17 %", "Chaos resistance +21 % to keep today's value"])
+        self.assertEqual(s["attributes_missing_without_it"], {"Int": 21})
+        self.assertEqual(s["without_it"], "life -100, EHP -10.0 %, main skill damage +0.0 %")
+        end = condense_slot_needs(r, endgame=True)["slots"][0]["replacement_needs"]
+        self.assertEqual(end[1], "Chaos resistance +70 % to reach the maximum (+21 % only to keep today's value)")
+
     def test_respec_conditions_and_mana_note_once(self):
         from poe2_assistant.tools import condense_respec
         mana = {"kind": "manaShort", "manaMissingPerSecond": 28.6}
