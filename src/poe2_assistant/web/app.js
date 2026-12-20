@@ -993,6 +993,18 @@ async function loadPassives() {
   setBusy("Rating reachable passives", false);
   renderInspector(); queueDraw();
 }
+// Conditions PoB counts as always met (or never) for a passive; from passives.lua
+function condText(c) {
+  if (c.kind === "critPart") return t(c.inPacks === "never"
+    ? "Counted as active {p} % of the time ({crit} % crit chance at {hits} hits per second against a single target). In packs you crit much sooner, so it is almost never active there."
+    : "Counted as active {p} % of the time ({crit} % crit chance at {hits} hits per second against a single target). In packs you crit much sooner, so it is almost always active there.",
+    { p: c.activePercent, crit: c.critChance, hits: fmt(c.hitsPerSecond, 2) });
+  return t({ critNever: "Counted as never active: you crit too often for it.", critAlways: "Counted as always active: you crit regularly.",
+    fullLife: "Only on Full Life. Counted because the configuration says you always are.",
+    manaShort: "Takes damage from mana, but the main skill already lacks {n} mana per second, so the mana pool is rarely full in a fight.",
+    rareUnique: "Only against rare and unique enemies." }[c.kind] || c.kind, { n: fmt(c.manaMissingPerSecond, 1) });
+}
+const condNotes = (x) => (x.conditions || []).map((c) => `<div class="cond">${esc(condText(c))}</div>`).join("");
 function sugList() {
   if (!S.ps || S.ps.busy || S.ps.error || S.focus === "none") return [];
   return (S.focus === "defence" ? S.ps.bestForDefence : S.ps.bestForDamage) || [];
@@ -1235,7 +1247,7 @@ function renderInspector() {
       const g = S.focus === "defence" ? s.ehpPercent : s.dpsPercent;
       return `<div class="sug ${S.sug === i ? "on" : ""}" data-i="${i}" tabindex="0"><span class="i">${i + 1}</span><span class="n">${esc(s.name)}</span>` +
         `<span class="g">${pct(g)}</span><span class="d">${s.points === 1 ? t("{n} point", { n: 1 }) : t("{n} points ", { n: s.points }).trim()}${s.via?.length ? esc(t(" · via {list}", { list: s.via.join(", ") })) : ""}` +
-        `${s.attributeNodesOnPath ? t(s.attributeNodesOnPath > 1 ? " · {n} attribute nodes (+5 of your choice, not counted)" : " · {n} attribute node (+5 of your choice, not counted)", { n: s.attributeNodesOnPath }) : ""}</span></div>`;
+        `${s.attributeNodesOnPath ? t(s.attributeNodesOnPath > 1 ? " · {n} attribute nodes (+5 of your choice, not counted)" : " · {n} attribute node (+5 of your choice, not counted)", { n: s.attributeNodesOnPath }) : ""}${condNotes(s)}</span></div>`;
     }).join("");
   }
   const n = S.sel != null ? byId.get(S.sel) : null;
@@ -1254,6 +1266,7 @@ function renderInspector() {
           (r.pointsFreedIfRemoved > 1 ? `<div class="note">${t("Includes every node that is only connected through it.")}</div>` : "")
         : `<div>${t("{n} point(s) with path: DPS {dps}, EHP {ehp}", { n: r.points,
             dps: `<b class="${sign(r.dpsPercent)}">${pct(r.dpsPercent)}</b>`, ehp: `<b class="${sign(r.ehpPercent)}">${pct(r.ehpPercent)}</b>` })}</div>`;
+      html += condNotes(r);
     }
     else if (n.t !== "c" && n.t !== "j" && !n.asc) html += `<button class="btn" id="evalBtn">${n.a ? t("What would removing it cost?") : t("What would it give?")}</button>`;
     html += `</div>`;

@@ -423,11 +423,15 @@ def condense_respec(r: dict) -> dict:
                                    + (f", chaos resistance {t['change']['ChaosResist']:+g} %" if (t.get("change") or {}).get("ChaosResist") else "")
                                    + (f" (against a boss: DPS {t['bossDpsPercent']:+.1f} %)" if t.get("bossDpsPercent") is not None
                                       and abs(t["bossDpsPercent"] - t["dpsPercent"]) >= 0.5 else "")
-                                   + (" (only against rare and unique enemies)" if any("rare" in x.lower() and "unique" in x.lower() for x in t.get("stats") or []) else "")
+                                   + "".join(f" ({condition_text(c)})" for c in t.get("conditions") or []
+                                             if not (t.get("unreliableWithManaShortage") and c.get("kind") == "manaShort"))
                                    + (" (takes damage from mana first; with the mana balance below zero the EHP gain is "
                                       "not reliable, so it is left out of the respec)" if t.get("unreliableWithManaShortage") else "")
                                    for t in r.get("bestTargets") or []],
-        "respec_suggestion": {k: v for k, v in (r.get("respec") or {}).items() if k != "tried"},
+        "respec_suggestion": {k: ([{"name": a["name"], "points": a["points"],
+                                    **({"conditions": _conditions(a)} if a.get("conditions") else {})} for a in v]
+                                  if k == "add" else v)
+                              for k, v in (r.get("respec") or {}).items() if k != "tried"},
         "mana_balance_per_second": r.get("manaBalance"),
         "note": "Nodes in not_calculated_by_pob show 0 % because PoB does not model their mechanic (Ambush, Darkness, "
                 "Stealth, Shades, Jagged Edge shards, High Alert, Impale). They are often the core of a build: never recommend "
@@ -571,6 +575,27 @@ def condense_comparison(r: dict) -> dict:
     return out
 
 
+def condition_text(c: dict) -> str:
+    """English text for a condition from passives.lua (the UI translates the same kinds itself)."""
+    k = c.get("kind")
+    if k == "critPart":
+        return (f"counted as active {c['activePercent']} % of the time ({c['critChance']} % crit chance at "
+                f"{c['hitsPerSecond']} hits per second against a single target); in packs you crit much sooner, "
+                f"so it is almost {c['inPacks']} active there")
+    return {
+        "critNever": "counted as never active: you crit too often for it",
+        "critAlways": "counted as always active: you crit regularly",
+        "fullLife": "only on Full Life; counted because the configuration says you always are",
+        "manaShort": (f"takes damage from mana, but the main skill already lacks {c.get('manaMissingPerSecond')} "
+                      "mana per second, so the mana pool is rarely full in a fight"),
+        "rareUnique": "only against rare and unique enemies",
+    }.get(k, str(k))
+
+
+def _conditions(n: dict) -> list[str]:
+    return [condition_text(c) for c in n.get("conditions") or []]
+
+
 def _passive_entry(n: dict) -> dict:
     pts = n["points"]
     out = {
@@ -586,6 +611,9 @@ def _passive_entry(n: dict) -> dict:
         out["path_through"] = n["via"]
     if n.get("attributeNodesOnPath"):
         out["attribute_nodes_on_path"] = n["attributeNodesOnPath"]
+    if n.get("conditions"):
+        # Say these with the value: PoB counts the bonus as configured, the game does not always
+        out["conditions"] = _conditions(n)
     return out
 
 
@@ -615,6 +643,7 @@ def condense_passive_node(r: dict) -> dict:
                    f"DPS {n['dpsPercentIfRemoved']:+.1f} %, EHP {n['ehpPercentIfRemoved']:+.1f} %",
         "stats": n.get("stats") or [],
         "changes_if_removed": n.get("changeIfRemoved") or {},
+        **({"conditions": _conditions(n)} if n.get("conditions") else {}),
     }
 
 

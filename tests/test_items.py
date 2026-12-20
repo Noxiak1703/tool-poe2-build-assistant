@@ -192,6 +192,27 @@ class CondensePassives(unittest.TestCase):
         out = condense_passive_node(r)
         self.assertEqual(out["summary"], "Removing Moment of Truth frees 3 points: DPS -10.1 %, EHP +0.0 %")
 
+    def test_conditions_are_said_with_the_value(self):
+        crit = {"kind": "critPart", "activePercent": 31, "critChance": 12, "hitsPerSecond": 2.32, "inPacks": "never"}
+        out = condense_passives({"bestForDamage": [_node(conditions=[crit])],
+                                 "bestForDefence": [_node(name="High Alert", conditions=[{"kind": "fullLife"}])]})
+        self.assertTrue(out["best_for_damage"][0]["conditions"][0].startswith("counted as active 31 % of the time"))
+        self.assertIn("almost never active", out["best_for_damage"][0]["conditions"][0])
+        self.assertIn("Full Life", out["best_for_defence"][0]["conditions"][0])
+        self.assertNotIn("conditions", condense_passives({"bestForDamage": [_node()], "bestForDefence": []})["best_for_damage"][0])
+
+    def test_respec_conditions_and_mana_note_once(self):
+        from poe2_assistant.tools import condense_respec
+        mana = {"kind": "manaShort", "manaMissingPerSecond": 28.6}
+        r = {"leastValuable": [], "notCalculatedByPoB": [],
+             "bestTargets": [{"name": "Lucidity", "points": 5, "dpsPercent": 0, "ehpPercent": 18.9,
+                              "conditions": [mana], "unreliableWithManaShortage": True}],
+             "respec": {"add": [{"name": "High Alert", "points": 5, "conditions": [{"kind": "fullLife"}]}]}}
+        out = condense_respec(r)
+        line = out["best_targets_per_point"][0]
+        self.assertEqual(line.count("mana"), 2)  # "takes damage from mana first ... mana balance", not the condition again
+        self.assertIn("Full Life", out["respec_suggestion"]["add"][0]["conditions"][0])
+
 
 class CondenseJewel(unittest.TestCase):
     def test_socket_lines(self):

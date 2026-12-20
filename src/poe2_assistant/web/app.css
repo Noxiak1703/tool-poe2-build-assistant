@@ -322,6 +322,7 @@ body[data-v="tree"] #view-tree { display: block; }
 .sug .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sug .g { font-family: var(--num); font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ok); }
 .sug .d { grid-column: 2 / -1; color: var(--muted); font-size: 12px; }
+.cond { color: var(--warn); font-size: 12px; margin-top: 2px; }
 .node-info .sd { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 6px 0 10px; }
 /* Invisible probe: the part of the tree not covered by floating surfaces (app.js fits the tree into it) */
 .tree-safe { position: fixed; left: var(--tree-left); top: var(--tree-top); bottom: var(--tree-bottom);

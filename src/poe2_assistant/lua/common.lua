@@ -144,7 +144,12 @@ function M.realisticConditions(overlay)
 	local hits = o.HitSpeed or o.Speed or 0
 	if crit <= 0 or hits <= 0 then return end
 	local noCrit = (1 - math.min(crit, 1)) ^ (hits * 4)
-	if noCrit > M.CRIT_RECENTLY_MAX_NO_CRIT then return end
+	if noCrit > M.CRIT_RECENTLY_MAX_NO_CRIT then
+		-- Left off: passives.lua weights nodes with a "Critical Hit Recently" condition by this chance instead
+		M.noCritRecently = { p = noCrit, critChance = math.floor(crit * 100 + 0.5),
+			hitsPerSecond = math.floor(hits * 100 + 0.5) / 100 }
+		return
+	end
 	input.conditionCritRecently = true
 	M.setByAssistant.conditionCritRecently = { critChance = math.floor(crit * 100 + 0.5),
 		hitsPerSecond = math.floor(hits * 100 + 0.5) / 100, noCritIn4sPercent = math.floor(noCrit * 100 + 0.5),

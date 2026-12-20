@@ -148,6 +148,16 @@ const TRANSLATIONS = {
     "Best for {what} per point": "Am meisten {what} pro Punkt", "damage": "Schaden",
     "Rating reachable nodes…": "Bewerte erreichbare Knoten …", "No reachable node improves this.": "Kein erreichbarer Knoten verbessert das.",
     "{n} point": "{n} Punkt", "{n} points ": "{n} Punkte", " · via {list}": " · über {list}",
+    "Counted as active {p} % of the time ({crit} % crit chance at {hits} hits per second against a single target). In packs you crit much sooner, so it is almost never active there.":
+      "Zu {p} % der Zeit aktiv gerechnet ({crit} % Krit-Chance bei {hits} Treffern pro Sekunde gegen ein Einzelziel). In Gruppen kritest du viel früher, dort ist es fast nie aktiv.",
+    "Counted as active {p} % of the time ({crit} % crit chance at {hits} hits per second against a single target). In packs you crit much sooner, so it is almost always active there.":
+      "Zu {p} % der Zeit aktiv gerechnet ({crit} % Krit-Chance bei {hits} Treffern pro Sekunde gegen ein Einzelziel). In Gruppen kritest du viel früher, dort ist es fast immer aktiv.",
+    "Counted as never active: you crit too often for it.": "Als nie aktiv gerechnet: du kritest dafür zu oft.",
+    "Counted as always active: you crit regularly.": "Als immer aktiv gerechnet: du kritest regelmäßig.",
+    "Only on Full Life. Counted because the configuration says you always are.": "Nur bei vollem Leben. Mitgerechnet, weil die Konfiguration sagt, dass du es immer bist.",
+    "Takes damage from mana, but the main skill already lacks {n} mana per second, so the mana pool is rarely full in a fight.":
+      "Nimmt Schaden über Mana, aber der Hauptskill hat schon {n} Mana pro Sekunde zu wenig. Im Kampf ist der Manapool selten voll.",
+    "Only against rare and unique enemies.": "Nur gegen seltene und einzigartige Gegner.",
     " · {n} attribute node (+5 of your choice, not counted)": " · {n} Attributknoten (+5 nach Wahl, nicht mitgerechnet)",
     " · {n} attribute nodes (+5 of your choice, not counted)": " · {n} Attributknoten (+5 nach Wahl, nicht mitgerechnet)",
     "Selected node": "Ausgewählter Knoten", "Tap a node to see what it does": "Tipp auf einen Knoten, um zu sehen, was er macht",

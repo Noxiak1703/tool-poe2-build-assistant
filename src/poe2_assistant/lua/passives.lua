@@ -21,21 +21,50 @@ local KEYS = { "Life", "EnergyShield", "Mana", "TotalEHP", "Armour", "Evasion",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int",
 	"ManaPerSecondCost", "ManaRegenRecovery" }
 
-local function measure(override)
-	local opts = { mainSocketGroup = mainIdx }
-	for k, v in pairs(override or {}) do opts[k] = v end
+-- "Have you Crit Recently?" left off (common.lua decides): nodes with a "Critical Hit Recently" condition are
+-- worth their value weighted by how often the condition holds. They are calculated once without and once with
+-- the condition and mixed by the chance of no crit in 4 seconds (single target; in packs crits come sooner).
+local noCrit = C.noCritRecently
+local CRIT_CONDITIONS = { "CritRecently", "SkillCritRecently", "CritInPast8Sec" }
+local function critCondition(node)
+	for _, line in ipairs(node.sd or {}) do
+		local l = line:lower()
+		if l:find("critical hit recently", 1, true) and not l:find("minion", 1, true) then
+			return (l:find("haven't", 1, true) or l:find("have not", 1, true)) and "noCrit" or "crit"
+		end
+	end
+end
+
+local function measureOnce(opts)
 	local o = calc(opts)
 	local m = { dps = o.CombinedDPS or o.TotalDPS or 0 }
 	for _, k in ipairs(KEYS) do m[k] = o[k] or 0 end
 	return m
 end
+local function measure(override, mix)
+	local opts = { mainSocketGroup = mainIdx }
+	for k, v in pairs(override or {}) do opts[k] = v end
+	local m = measureOnce(opts)
+	if not (mix and noCrit) then return m end
+	opts.conditions = CRIT_CONDITIONS
+	local w = measureOnce(opts)
+	for k, v in pairs(m) do m[k] = noCrit.p * v + (1 - noCrit.p) * (w[k] or 0) end
+	return m
+end
 
 local base = measure()
+local mixedBase
+local function baseFor(mix)
+	if not (mix and noCrit) then return base end
+	mixedBase = mixedBase or measure(nil, true)
+	return mixedBase
+end
 
-local function changes(m)
+local function changes(m, b)
+	b = b or base
 	local res = {}
 	for k, v in pairs(m) do
-		local d = v - (base[k] or 0)
+		local d = v - (b[k] or 0)
 		if math.abs(d) >= 0.05 then res[k] = round(d) end
 	end
 	return res
@@ -65,8 +94,39 @@ local function pathInfo(node)
 	return attributes, named
 end
 
+-- Conditions PoB counts as always met (or never): returned with the value so nobody plans with it blindly.
+-- Kinds: critPart (weighted by how often it holds), critNever / critAlways (the assistant switched
+-- "Crit Recently" on), fullLife (configuration says always on Full Life), manaShort (damage taken from mana
+-- with a negative mana balance), rareUnique (only against rare and unique enemies)
+local function conditions(node)
+	local out, seen, input = {}, {}, build.configTab.input
+	local function add(c) if not seen[c.kind] then seen[c.kind] = true; out[#out + 1] = c end end
+	local crit = critCondition(node)
+	if crit and noCrit then
+		local p = crit == "noCrit" and noCrit.p or 1 - noCrit.p
+		add({ kind = "critPart", activePercent = math.floor(p * 100 + 0.5), critChance = noCrit.critChance,
+			hitsPerSecond = noCrit.hitsPerSecond, inPacks = crit == "noCrit" and "never" or "always" })
+	elseif crit and C.setByAssistant.conditionCritRecently then
+		add({ kind = crit == "noCrit" and "critNever" or "critAlways" })
+	end
+	local manaGap = (base.ManaPerSecondCost or 0) - (base.ManaRegenRecovery or 0)
+	for _, line in ipairs(node.sd or {}) do
+		local l = line:lower()
+		if l:find("full life", 1, true) and not l:find("not on full life", 1, true) and input.conditionFullLife then
+			add({ kind = "fullLife" })
+		end
+		if l:find("taken from mana before life", 1, true) and manaGap > 0 then
+			add({ kind = "manaShort", manaMissingPerSecond = round(manaGap) })
+		end
+		if l:find("rare", 1, true) and l:find("unique", 1, true) then add({ kind = "rareUnique" }) end
+	end
+	return #out > 0 and out or nil
+end
+
 local function evaluate(node, override, points)
-	local m = measure(override)
+	local mix = critCondition(node) ~= nil
+	local m = measure(override, mix)
+	local b = baseFor(mix)
 	local attributes, via = pathInfo(node)
 	local r = describe(node)
 	r.id = node.id
@@ -75,9 +135,10 @@ local function evaluate(node, override, points)
 	r.points = points
 	r.via = via
 	r.attributeNodesOnPath = attributes
-	r.change = changes(m)
-	r.dpsPercent = round(pct(m.dps, base.dps))
-	r.ehpPercent = round(pct(m.TotalEHP, base.TotalEHP))
+	r.change = changes(m, b)
+	r.dpsPercent = round(pct(m.dps, b.dps))
+	r.ehpPercent = round(pct(m.TotalEHP, b.TotalEHP))
+	r.conditions = conditions(node)
 	r.dpsPercentPerPoint = round(r.dpsPercent / points)
 	r.ehpPercentPerPoint = round(r.ehpPercent / points)
 	return r
@@ -143,9 +204,10 @@ elseif mode == "power" then
 	local power = {}
 	for _, node in pairs(build.spec.nodes) do
 		if isCandidate(node) and node.pathDist <= maxPoints then
-			local m = measure(pathOverride(node))
+			local mix = critCondition(node) ~= nil
+			local m, b = measure(pathOverride(node), mix), baseFor(mix)
 			power[#power + 1] = { id = node.id, p = node.pathDist,
-				d = round(pct(m.dps, base.dps) / node.pathDist), e = round(pct(m.TotalEHP, base.TotalEHP) / node.pathDist) }
+				d = round(pct(m.dps, b.dps) / node.pathDist), e = round(pct(m.TotalEHP, b.TotalEHP) / node.pathDist) }
 		end
 	end
 	result.maxPoints = maxPoints
@@ -171,16 +233,18 @@ elseif mode == "node" then
 			set[d] = true
 			count = count + 1
 		end
-		local m = measure({ removeNodes = set })
+		local mix = critCondition(allocated) ~= nil
+		local m, b = measure({ removeNodes = set }, mix), baseFor(mix)
 		local r = describe(allocated)
 		r.id = allocated.id
 		r.ids = {}
 		for _, d in ipairs(allocated.depends or { allocated }) do r.ids[#r.ids + 1] = d.id end
 		r.allocated = true
 		r.pointsFreedIfRemoved = count
-		r.changeIfRemoved = changes(m)
-		r.dpsPercentIfRemoved = round(pct(m.dps, base.dps))
-		r.ehpPercentIfRemoved = round(pct(m.TotalEHP, base.TotalEHP))
+		r.changeIfRemoved = changes(m, b)
+		r.dpsPercentIfRemoved = round(pct(m.dps, b.dps))
+		r.ehpPercentIfRemoved = round(pct(m.TotalEHP, b.TotalEHP))
+		r.conditions = conditions(allocated)
 		result.node = r
 	elseif closest then
 		result.node = evaluate(closest, pathOverride(closest), closest.pathDist)
@@ -219,6 +283,7 @@ elseif mode == "respec" then
 		calc = build.calcsTab:GetMiscCalculator()
 		mainIdx = (C.mainDamageGroup(calc))
 		base = measure()
+		mixedBase = nil
 	end
 	local UNMODELED = { "ambush", "darkness", "high alert", "stealth", "shade", "impale", "shadowcloak", "glory", "in shards" }
 	-- Words of the node's modifier lines (not its name) that point to a mechanic PoB does not model;
@@ -350,17 +415,34 @@ elseif mode == "respec" then
 		end
 	end
 
+	-- A target with a "Critical Hit Recently" condition is weighted like in the suggestions. Then every result is
+	-- calculated with and without the condition and mixed, and so is the reference, so all scores stay comparable.
+	local mixAll = false
+	if noCrit then
+		for _, t in ipairs(pool) do
+			if critCondition(build.spec.nodes[t.id]) then mixAll = true; break end
+		end
+	end
+	local ref = baseFor(mixAll)
+	local refGap = gap(ref)
 	-- Score: weighted logarithms of the damage and EHP ratios (stable for large changes; 1:1 by default)
 	local function score(o)
-		local d = (o.CombinedDPS or o.TotalDPS or 0) / math.max(base.dps, 1e-9)
-		local e = (o.TotalEHP or 0) / math.max(base.TotalEHP or 0, 1e-9)
+		local d = (o.CombinedDPS or o.TotalDPS or 0) / math.max(ref.dps, 1e-9)
+		local e = (o.TotalEHP or 0) / math.max(ref.TotalEHP or 0, 1e-9)
 		if d <= 0 or e <= 0 then return -1e9 end
 		return 100 * (wDps * math.log(d) + wEhp * math.log(e))
 	end
 	-- EHP may not drop below today's unless allowed
-	local function ehpOk(o) return allowEhpLoss or (o.TotalEHP or 0) >= (base.TotalEHP or 0) - 0.5 end
+	local function ehpOk(o) return allowEhpLoss or (o.TotalEHP or 0) >= (ref.TotalEHP or 0) - 0.5 end
 	local function run(removed, added)
-		return calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added })
+		local o = calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added })
+		if not mixAll then return o end
+		local w = calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added, conditions = CRIT_CONDITIONS })
+		local mixed = setmetatable({}, { __index = o })
+		for _, k in ipairs({ "CombinedDPS", "TotalDPS", "TotalEHP", "ManaPerSecondCost", "ManaRegenRecovery" }) do
+			if type(o[k]) == "number" then mixed[k] = noCrit.p * o[k] + (1 - noCrit.p) * (w[k] or 0) end
+		end
+		return mixed
 	end
 	local function allocatedAfter(n, removed, added)
 		return (n.alloc and not removed[n]) or added[n]
@@ -405,7 +487,7 @@ elseif mode == "respec" then
 							for n in pairs(set) do if not n.alloc then ta[n] = true end end
 							local o = run(tr, ta)
 							local gain = (score(o) - score(current)) / cost
-							if gain > 0 and (not pickGain or gain > pickGain) and (not manaShort or gap(o) <= baseGap + 1) and ehpOk(o)
+							if gain > 0 and (not pickGain or gain > pickGain) and (not manaShort or gap(o) <= refGap + 1) and ehpOk(o)
 								and connected(tr, ta) then
 								pick, pickSet, pickCost, pickO, pickGain = t, { removed = tr, added = ta }, cost, o, gain
 							end
@@ -415,18 +497,13 @@ elseif mode == "respec" then
 				if not pick then break end
 				removed, added, current = pickSet.removed, pickSet.added, pickO
 				free = free - pickCost
-				local cond = nil
-				for _, line in ipairs(pick.stats or {}) do
-					local l = line:lower()
-					if l:find("rare", 1, true) and l:find("unique", 1, true) then cond = "only against rare and unique enemies" end
-				end
-				chosen[#chosen + 1] = { name = pick.name, points = pickCost, condition = cond }
+				chosen[#chosen + 1] = { name = pick.name, points = pickCost, conditions = pick.conditions }
 			end
 			local cnames = {}
 			for _, c in ipairs(chosen) do cnames[#cnames + 1] = c.name end
 			tried[#tried + 1] = { k = k, freed = freed, pruned = names, added = cnames, left = free,
 				total = round(score(current)), connected = connected(removed, added), manaGap = round(gap(current)) }
-			if #chosen > 0 and connected(removed, added) and (not manaShort or gap(current) <= baseGap + 1) and ehpOk(current) then
+			if #chosen > 0 and connected(removed, added) and (not manaShort or gap(current) <= refGap + 1) and ehpOk(current) then
 				local total = score(current)
 				if total > 0 and (not best or total > best.total) then
 					best = { total = total, k = k, removeNames = names, add = chosen, o = current, free = free, removed = removed }
@@ -441,10 +518,10 @@ elseif mode == "respec" then
 		plan.add = best.add
 		plan.pointsLeftOver = best.free
 		plan.prunedPoints = best.k
-		plan.dpsPercent = round(pct(o.CombinedDPS or o.TotalDPS or 0, base.dps))
-		plan.ehpPercent = round(pct(o.TotalEHP or 0, base.TotalEHP))
+		plan.dpsPercent = round(pct(o.CombinedDPS or o.TotalDPS or 0, ref.dps))
+		plan.ehpPercent = round(pct(o.TotalEHP or 0, ref.TotalEHP))
 		plan.resistances = { o.FireResist, o.ColdResist, o.LightningResist, o.ChaosResist }
-		plan.manaBalanceChange = round(baseGap - gap(o))
+		plan.manaBalanceChange = round(refGap - gap(o))
 		plan.resistancesMissing = { o.MissingFireResist or 0, o.MissingColdResist or 0, o.MissingLightningResist or 0 }
 	end
 
