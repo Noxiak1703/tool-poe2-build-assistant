@@ -41,7 +41,7 @@ local function measure(line)
 	build.buildFlag = true
 	runCallback("OnFrame")
 	local o = build.calcsTab.mainOutput
-	return { dps = o.CombinedDPS or o.TotalDPS or 0, ehp = o.TotalEHP or 0, life = o.Life or 0,
+	return { dps = C.dps(o), ehp = o.TotalEHP or 0, life = o.Life or 0,
 		manaCost = o.ManaPerSecondCost or 0, manaRegen = o.ManaRegenRecovery or 0 }
 end
 

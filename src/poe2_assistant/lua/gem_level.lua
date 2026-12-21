@@ -39,7 +39,7 @@ local function dps()
 	build.buildFlag = true
 	runCallback("OnFrame")
 	local o = build.calcsTab.mainOutput
-	return o.CombinedDPS or o.TotalDPS or 0
+	return C.dps(o)
 end
 local function round(v) return math.floor(v * 10 + 0.5) / 10 end
 

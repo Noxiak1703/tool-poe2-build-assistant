@@ -21,7 +21,7 @@ local function round(v) return math.floor((v or 0) * 10 + 0.5) / 10 end
 local RES = { "Fire", "Cold", "Lightning", "Chaos" }
 local function view(o)
 	local v = { life = round(o.Life), energyShield = round(o.EnergyShield), ehp = round(o.TotalEHP),
-		dps = round(o.CombinedDPS or o.TotalDPS), resistances = {}, attributes = {} }
+		dps = round(C.dps(o)), resistances = {}, attributes = {} }
 	for _, r in ipairs(RES) do
 		v.resistances[r] = { value = round(o[r .. "Resist"]), overcap = round(o[r .. "ResistOverCap"]),
 			missing = round(o["Missing" .. r .. "Resist"]) }

@@ -33,6 +33,6 @@ C.emit({
 	emptySlots = emptySlots,
 	skills = C.skillGroups(),
 	config = C.configSettings(),
-	mechanicsNotCalculated = C.uncalculatedMechanics(mainIdx, base.CombinedDPS or base.TotalDPS),
+	mechanicsNotCalculated = C.uncalculatedMechanics(mainIdx, C.dps(base)),
 	points = (build.spec:CountAllocNodes()),  -- passive points as PoB counts them
 })

@@ -37,7 +37,7 @@ end
 
 local function measureOnce(opts)
 	local o = calc(opts)
-	local m = { dps = o.CombinedDPS or o.TotalDPS or 0 }
+	local m = { dps = C.dps(o) }
 	for _, k in ipairs(KEYS) do m[k] = o[k] or 0 end
 	return m
 end
@@ -427,7 +427,7 @@ elseif mode == "respec" then
 	local refGap = gap(ref)
 	-- Score: weighted logarithms of the damage and EHP ratios (stable for large changes; 1:1 by default)
 	local function score(o)
-		local d = (o.CombinedDPS or o.TotalDPS or 0) / math.max(ref.dps, 1e-9)
+		local d = C.dps(o) / math.max(ref.dps, 1e-9)
 		local e = (o.TotalEHP or 0) / math.max(ref.TotalEHP or 0, 1e-9)
 		if d <= 0 or e <= 0 then return -1e9 end
 		return 100 * (wDps * math.log(d) + wEhp * math.log(e))
@@ -439,7 +439,8 @@ elseif mode == "respec" then
 		if not mixAll then return o end
 		local w = calc({ mainSocketGroup = mainIdx, removeNodes = removed, addNodes = added, conditions = CRIT_CONDITIONS })
 		local mixed = setmetatable({}, { __index = o })
-		for _, k in ipairs({ "CombinedDPS", "TotalDPS", "TotalEHP", "ManaPerSecondCost", "ManaRegenRecovery" }) do
+		mixed.CombinedDPS = noCrit.p * C.dps(o) + (1 - noCrit.p) * C.dps(w)  -- read back through C.dps
+		for _, k in ipairs({ "TotalEHP", "ManaPerSecondCost", "ManaRegenRecovery" }) do
 			if type(o[k]) == "number" then mixed[k] = noCrit.p * o[k] + (1 - noCrit.p) * (w[k] or 0) end
 		end
 		return mixed
@@ -518,7 +519,7 @@ elseif mode == "respec" then
 		plan.add = best.add
 		plan.pointsLeftOver = best.free
 		plan.prunedPoints = best.k
-		plan.dpsPercent = round(pct(o.CombinedDPS or o.TotalDPS or 0, ref.dps))
+		plan.dpsPercent = round(pct(C.dps(o), ref.dps))
 		plan.ehpPercent = round(pct(o.TotalEHP or 0, ref.TotalEHP))
 		plan.resistances = { o.FireResist, o.ColdResist, o.LightningResist, o.ChaosResist }
 		plan.manaBalanceChange = round(refGap - gap(o))

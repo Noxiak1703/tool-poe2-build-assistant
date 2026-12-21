@@ -854,7 +854,8 @@ def weak_spots(overview: dict) -> dict:
         "empty_slots": overview.get("emptySlots") or [],
         "mana": mana,
         "lowest_maximum_hits_taken": [f"{k} {v}" for k, v in lowest_hits],
-        "evade_chance_percent": s.get("EvadeChance"),
+        # Every defence the build has, not only evasion: armour, energy shield and block builds read the same
+        "defences": {k: s.get(k) for k in ("Armour", "Evasion", "EvadeChance", "EnergyShield", "BlockChance") if s.get(k)},
         "skill_gems_below_possible_level": gems_below,
         "weapons_and_armour_with_lowest_base_level": [
             f"{slot}: {it['name']} (base level {it['baseLevel']}, {level - it['baseLevel']} below character level)"

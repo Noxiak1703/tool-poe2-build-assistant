@@ -77,7 +77,7 @@ if mode == "bases_compare" then
 	local calc = build.calcsTab:GetMiscCalculator()
 	local mainIdx, mainName = C.mainDamageGroup(calc)
 	local now = calc({ mainSocketGroup = mainIdx })
-	local function dps(o) return o.CombinedDPS or o.TotalDPS or 0 end
+	local function dps(o) return C.dps(o) end
 	local rows = {}
 	for name, same in pairs(data.itemBasesByName) do
 		local b = same[1]
@@ -397,12 +397,12 @@ local function measure(it)
 	local ok, o = pcall(calc, { repSlotName = slot, repItem = it, mainSocketGroup = mainIdx, addNodes = addNodes })
 	if not ok then return nil end
 	local s = C.stats(o)
-	s.DPS = math.floor((o.CombinedDPS or o.TotalDPS or 0) * 10 + 0.5) / 10
+	s.DPS = math.floor(C.dps(o) * 10 + 0.5) / 10
 	return ownStats(it, s)
 end
 local now = calc({ mainSocketGroup = mainIdx })
 local equippedStats = C.stats(now)
-equippedStats.DPS = math.floor((now.CombinedDPS or now.TotalDPS or 0) * 10 + 0.5) / 10
+equippedStats.DPS = math.floor(C.dps(now) * 10 + 0.5) / 10
 ownStats(C.equipped(slot), equippedStats)
 local craftedStats = measure(item)
 

@@ -159,6 +159,15 @@ function M.realisticConditions(overlay)
 	runCallback("OnFrame")
 end
 
+-- Damage per second of a calculation: the player's, or for a minion skill the minions' (PoB keeps those in
+-- output.Minion; the player's own value is 0 then)
+function M.dps(o)
+	if not o then return 0 end
+	local d = o.CombinedDPS or o.TotalDPS or 0
+	if d <= 0 and o.Minion then d = o.Minion.CombinedDPS or o.Minion.TotalDPS or 0 end
+	return d
+end
+
 -- Prints the result as a single JSON line after a marker (Python only reads that line)
 function M.emit(tbl)
 	local json = require("dkjson")
@@ -249,7 +258,7 @@ function M.dpsBySkill(calc, extra)
 		for k, v in pairs(extra or {}) do opts[k] = v end
 		local ok, o = pcall(calc, opts)
 		if ok and o then
-			local dps = o.CombinedDPS or o.TotalDPS or 0
+			local dps = M.dps(o)
 			if dps > 0 then
 				res[g.name] = { dps = round(dps), hit = round(o.TotalDPS or 0), speed = round(o.Speed or 0),
 					crit = round(o.CritChance or 0) }
@@ -265,7 +274,7 @@ function M.mainDamageGroup(calc)
 	local best, bestDps
 	for _, g in ipairs(M.skillGroups()) do
 		local ok, o = pcall(calc, { mainSocketGroup = g.index })
-		local dps = ok and o and (o.CombinedDPS or o.TotalDPS) or 0
+		local dps = ok and o and M.dps(o) or 0
 		if g.index == build.mainSocketGroup and dps > 0 then
 			return g.index, g.name
 		end
@@ -370,7 +379,7 @@ function M.uncalculatedMechanics(mainIdx, baseDps)
 				build.buildFlag = true
 				runCallback("OnFrame")
 				if ok and o then
-					local dps = o.CombinedDPS or o.TotalDPS or 0
+					local dps = M.dps(o)
 					e.pobSetting = m.settingLabel
 					e.dpsPercentWithSetting = math.floor((dps / baseDps - 1) * 1000 + 0.5) / 10
 				end

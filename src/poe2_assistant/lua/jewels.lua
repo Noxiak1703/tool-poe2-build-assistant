@@ -38,7 +38,7 @@ end
 local base = run()
 local function round(v) return math.floor(v * 10 + 0.5) / 10 end
 local function pct(a, b) return (b and b ~= 0) and round((a / b - 1) * 100) or 0 end
-local function dps(o) return o.CombinedDPS or o.TotalDPS or 0 end
+local function dps(o) return C.dps(o) end
 
 -- Sockets have no name: describe them by the nearest notable or keystone
 local notables = {}

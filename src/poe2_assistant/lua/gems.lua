@@ -25,7 +25,7 @@ if mode == "zero" then
 			build.buildFlag = true
 			runCallback("OnFrame")
 			local o = build.calcsTab.mainOutput
-			return o.CombinedDPS or o.TotalDPS or 0
+			return C.dps(o)
 		end
 		local base = d()
 		if base > 0 then
@@ -70,7 +70,7 @@ if mode == "mana" then
 		build.buildFlag = true
 		runCallback("OnFrame")
 		local o = build.calcsTab.mainOutput
-		return { dps = o.CombinedDPS or o.TotalDPS or 0, regen = o.ManaRegenRecovery or 0, cost = o.ManaPerSecondCost or 0,
+		return { dps = C.dps(o), regen = o.ManaRegenRecovery or 0, cost = o.ManaPerSecondCost or 0,
 			leech = o.ManaLeechGainRate or 0, spirit = o.SpiritUnreserved or 0, life = o.LifePerSecondCost or 0,
 			lifeRegen = o.LifeRegenRecovery or 0 }
 	end
@@ -182,7 +182,7 @@ local function dps()
 	runCallback("OnFrame")
 	local o = build.calcsTab.mainOutput
 	lastMana = o.ManaPerSecondCost  -- mana cost per second of this setup
-	return o.CombinedDPS or o.TotalDPS or 0
+	return C.dps(o)
 end
 
 local base = dps()

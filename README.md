@@ -166,6 +166,8 @@ poe2-assistant --ask "Summarise my build briefly."
 
 ## Known limitations
 
+- **Minion builds:** for a minion skill, "damage" is the minions' DPS as PoB calculates it (the player's own is 0 there).
+- The list of **mechanics PoB does not calculate** (Ambush, Darkness, Stealth and others) names the ones known so far; most come from the Shadow's tree. For other classes, such effects are caught when PoB has no calculation for a gem's stat, and otherwise not: compare the numbers with the game.
 - **Passive suggestions** rate each node on its own (with its path); the gains of several suggestions are not simply additive.
 - Small **attribute nodes** on a path are counted without a stat, because in game you choose +5 Str, Dex or Int for each.
 - **Ascendancy points** are not part of the suggestions.
