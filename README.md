@@ -118,12 +118,14 @@ folder that contains `runtime\` and `src\`, and start with `PYTHONPATH=src pytho
 
 ### Branches
 
-Every install updates itself from `main`, so `main` only gets finished, tested work. Development happens on `dev`; changes reach `main` through a pull request that the maintainer approves (`main` is protected and accepts nothing else).
+Every install updates itself from `main`, so `main` only gets finished, tested work. Development happens on `dev`; changes reach `main` through a pull request that the maintainer approves (`main` is protected and accepts nothing else). `.github/workflows/tests.yml` runs the tests on Windows and Linux for every push and pull request, and `main` only accepts a pull request whose tests passed.
+
+Updates are checked before they count: a new Path of Building must pass a test calculation (a new build and a character of the install) before it replaces the old one, and a new version of the tool must load and calculate with the installed PoB before it restarts; otherwise it is undone.
 
 ### Releases
 
-Pushing a tag such as `v0.7.0` runs `.github/workflows/release.yml`: the tests run, and a zip of the repository
-at that tag is attached to a new GitHub release.
+Tag a commit on `main` (e.g. `v0.7.0`) and push the tag: `.github/workflows/release.yml` runs the tests and attaches a zip of the
+repository at that tag to a new GitHub release. The zip contains `.tool-version` with the commit, so the self-update knows the installed version.
 
 ## Usage
 
