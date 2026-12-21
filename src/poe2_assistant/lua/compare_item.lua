@@ -16,8 +16,18 @@ if item.type == "Jewel" then
 	C.emit({ isJewel = true })
 	return
 end
-item:NormaliseQuality()
+-- The item's real quality counts (PoB's NormaliseQuality would raise anything below 20 % to 20 %, which
+-- overstates a trade item). Without a quality line the item has none.
+if item.base.quality and not item.quality then item.quality = 0 end
 item:BuildModList()
+-- The same item at the highest quality it can be raised to (shown as an extra, never as the main number)
+local maxed
+if item.base.quality and (item.quality or 0) < item.base.quality and not item.corrupted and not item.mirrored
+	and item.base.type ~= "Charm" then
+	maxed = new("Item"):Item(raw)
+	maxed.quality = item.base.quality
+	maxed:BuildModList()
+end
 
 -- Lines PoB does not understand are not part of the calculation
 local unsupported = {}
@@ -69,6 +79,21 @@ for _, slotName in ipairs(slots) do
 			stats = C.stats(o),
 			dps = C.dpsBySkill(calc, extra),
 		}
+		-- Skills granted by the replaced item that the new one does not grant, and the other way round
+		local lost, gained, had = {}, {}, {}
+		for n in pairs(C.lostGrantedSkills(slotName, item)) do lost[#lost + 1] = n end
+		for n in pairs(C.grantedSkillNames(C.equipped(slotName))) do had[n] = true end
+		for n in pairs(C.grantedSkillNames(item)) do if not had[n] then gained[#gained + 1] = n end end
+		table.sort(lost); table.sort(gained)
+		result.options[#result.options].lostSkills = lost
+		result.options[#result.options].newSkills = gained
+		if maxed then
+			local ok2, o2 = pcall(calc, { repSlotName = slotName, repItem = maxed, mainSocketGroup = mainIdx })
+			if ok2 then
+				result.options[#result.options].atMaxQuality = { quality = maxed.quality, dps = C.dps(o2),
+					stats = { TotalEHP = o2.TotalEHP, Life = o2.Life } }
+			end
+		end
 	else
 		result.options[#result.options + 1] = { slot = slotName, error = tostring(o) }
 	end

@@ -158,6 +158,15 @@ class CondenseComparison(unittest.TestCase):
         self.assertEqual(out["main_damage_skill_dps"], 100)
         self.assertEqual(out["skill_selected_in_pob_deals_no_damage"], "Buff")
 
+    def test_lost_skills_and_max_quality(self):
+        self.r["options"][1].update(lostSkills=["Parry"], newSkills=[], atMaxQuality={"quality": 20, "dps": 125})
+        best = condense_comparison(self.r)["options"][0]
+        self.assertEqual(best["slot"], "Weapon 2")
+        self.assertEqual(best["skills_lost"], ["Parry (granted by B)"])
+        self.assertNotIn("skills_gained", best)
+        self.assertEqual(best["at_max_quality_values"], {"quality": 20, "main_skill_damage_percent": 25.0})
+        self.assertIn("instead of +20.0 %", best["at_max_quality"])
+
     def test_error_is_passed_through(self):
         self.assertEqual(condense_comparison({"error": "broken"}), {"error": "broken"})
 

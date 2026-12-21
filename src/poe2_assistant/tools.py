@@ -775,6 +775,23 @@ def condense_comparison(r: dict) -> dict:
             "resistances_missing_after": {k.removesuffix("Resist"): after.get("Missing" + k) for k in RES
                                           if (after.get("Missing" + k) or 0) > 0},
         })
+        if o.get("lostSkills"):
+            # PoB would keep calculating them; after the swap the player no longer has these skills
+            out["options"][-1]["skills_lost"] = [f"{n} (granted by {o['replaces'].get('name') if isinstance(o['replaces'], dict) else o['replaces']})"
+                                                 for n in o["lostSkills"]]
+        if o.get("newSkills"):
+            out["options"][-1]["skills_gained"] = [f"{n} (granted by the new item; not calculated in this comparison)"
+                                                   for n in o["newSkills"]]
+        mq = o.get("atMaxQuality")
+        base_dps = ((before["dps"].get(main) or {}).get("dps")) if main else None
+        if mq and base_dps:
+            # The numbers above use the item's real quality; this is what raising it would add
+            out["options"][-1]["at_max_quality_values"] = {"quality": mq["quality"],
+                                                           "main_skill_damage_percent": round((mq["dps"] / base_dps - 1) * 100, 1)}
+            out["options"][-1]["at_max_quality"] = (
+                f"At {mq['quality']} % quality (raised with quality currency): main skill damage "
+                f"{(mq['dps'] / base_dps - 1) * 100:+.1f} % instead of {m['percent']:+.1f} %"
+                if m and m.get("percent") is not None else None)
     # Best option first (by main skill damage)
     out["options"].sort(key=lambda o: -(o.get("main_skill_damage_percent") or 0))
     if len(out["options"]) > 1:

@@ -255,7 +255,10 @@ function renderItems() {
           t("Missing attributes: {list}", { list: Object.entries(o.missing_attributes).map(([a, n]) => `${t(STAT_NAMES[a])} ${fmt(n)}`).join(", ") })}</div>` +
         `<div class="fact"><span class="dot ${o.resistances_below_max_after.length ? "warn" : "ok"}"></span>${o.resistances_below_max_after.length ?
           esc(t("Below max afterwards: {list}", { list: Object.entries(o.resistances_missing_after || {})
-            .map(([k, n]) => t("{res} {v} % ({n} missing)", { res: t(k), v: fmt(o.resistances[k]?.after), n: fmt(n) })).join(", ") })) : t("All resistances at max")}</div></div>` +
+            .map(([k, n]) => t("{res} {v} % ({n} missing)", { res: t(k), v: fmt(o.resistances[k]?.after), n: fmt(n) })).join(", ") })) : t("All resistances at max")}</div>` +
+        (o.skills_lost?.length ? `<div class="fact"><span class="dot danger"></span>${esc(t("Skills lost with the swap: {list}", { list: o.skills_lost.join(", ") }))}</div>` : "") +
+        (o.skills_gained?.length ? `<div class="fact"><span class="dot ok"></span>${esc(t("New skills from this item: {list}", { list: o.skills_gained.join(", ") }))}</div>` : "") +
+        (o.at_max_quality_values ? `<div class="fact"><span class="dot warn"></span>${esc(t("At {q} % quality: {skill} damage {pct} (the numbers here use the item's real quality)", { q: o.at_max_quality_values.quality, skill: c.main_skill, pct: pct(o.at_max_quality_values.main_skill_damage_percent) }))}</div>` : "") + `</div>` +
       `<table class="t" style="margin-top:10px"><tr><th>${t("Resistance")}</th><th class="v">${t("Before")}</th><th class="v">${t("After")}</th></tr>` +
         Object.entries(o.resistances).map(([k, v]) => `<tr><td>${t(k)}</td><td class="v">${fmt(v.before)}</td><td class="v ${v.after !== v.before ? sign(v.after - v.before) : ""}">${fmt(v.after)}</td></tr>`).join("") + `</table>` +
       (Object.keys(o.other_stats_changed).length ? `<table class="t" style="margin-top:10px"><tr><th>${t("Other changes")}</th><th class="v">${t("Before → after")}</th><th class="v">${t("Change")}</th></tr>` +

@@ -243,7 +243,11 @@ function M.skillGroups()
 						enabled = gem.enabled ~= false, support = ge and ge.support or false, maxLevelForCharacter = maxLevel }
 				end
 			end
-			res[#res + 1] = { index = i, name = groupName(g, i), slot = g.slot, gems = gems }
+			-- grantedBy: the slot of the item that grants this skill (e.g. Parry from a Parrying Dagger)
+			local first = g.gemList and g.gemList[1]
+			local fromItem = g.sourceItem or g.source == "Default Attack" or (first and first.fromItem)
+			res[#res + 1] = { index = i, name = groupName(g, i), slot = g.slot, gems = gems,
+				grantedBy = fromItem and g.slot or nil }
 		end
 	end
 	return res
@@ -251,9 +255,42 @@ end
 
 -- Damage per skill through PoB's lightweight calculator. `extra` is passed to every call
 -- (e.g. repSlotName/repItem for a trial item swap).
+-- Skills an item grants ("Grants Skill: Parry"), by name
+function M.grantedSkillNames(item)
+	local names = {}
+	local function add(line)
+		local n = (line or ""):match("^Grants Skill: (.+)$")
+		if n then names[(n:gsub("^Level %d+ ", ""))] = true end
+	end
+	for _, listName in ipairs({ "enchantModLines", "implicitModLines", "explicitModLines", "runeModLines" }) do
+		for _, ml in ipairs(item and item[listName] or {}) do add(ml.line) end
+	end
+	-- The base type's own implicit (Parrying Dagger: "Grants Skill: Parry") is not among the item's lines
+	for line in ((item and item.base and item.base.implicit) or ""):gmatch("[^\n]+") do add(line) end
+	return names
+end
+
+-- Skills granted by the item in a slot that a replacement does not grant: lost with the swap.
+-- An item grants skills by its lines ("Grants Skill: Parry") or by its weapon type (Dagger Stab); the latter
+-- stay when the replacement is of the same type.
+function M.lostGrantedSkills(slotName, newItem)
+	local old = M.equipped(slotName)
+	local oldLines, newLines, lost = M.grantedSkillNames(old), M.grantedSkillNames(newItem), {}
+	local sameType = old and newItem and old.base and newItem.base and old.base.type == newItem.base.type
+	for _, g in ipairs(M.skillGroups()) do
+		if g.grantedBy == slotName and not newLines[g.name] and (oldLines[g.name] or not sameType) then
+			lost[g.name] = true
+		end
+	end
+	return lost
+end
+
 function M.dpsBySkill(calc, extra)
 	local res = {}
+	-- A skill the replaced item granted is gone after the swap: PoB would still calculate it
+	local lost = extra and extra.repSlotName and M.lostGrantedSkills(extra.repSlotName, extra.repItem) or {}
 	for _, g in ipairs(M.skillGroups()) do
+		if lost[g.name] then goto continue end
 		local opts = { mainSocketGroup = g.index }
 		for k, v in pairs(extra or {}) do opts[k] = v end
 		local ok, o = pcall(calc, opts)
@@ -264,6 +301,7 @@ function M.dpsBySkill(calc, extra)
 					crit = round(o.CritChance or 0) }
 			end
 		end
+		::continue::
 	end
 	return res
 end
