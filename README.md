@@ -69,22 +69,22 @@ User ── question / item text ──▶ agent.py ──▶ OpenCode Go (langu
 
 | Path | Contents |
 |---|---|
-| `src/poe2_assistant/__main__.py` | Terminal entry point, character selection, reading notes |
-| `src/poe2_assistant/config.py` | Reads `config.toml` |
-| `src/poe2_assistant/builds.py` | Character folders and build files |
-| `src/poe2_assistant/poe_api.py`, `importer.py` | Character import from the Path of Exile API with PoB's login |
-| `src/poe2_assistant/updater.py` | Updates the installed Path of Building and the tool itself |
-| `src/poe2_assistant/history.py` | Build history (a snapshot whenever the build file changed) |
-| `src/poe2_assistant/agent.py` | Conversation loop with OpenCode Go, system prompt, item detection |
-| `src/poe2_assistant/secrets.py` | The OpenCode API key, encrypted for your Windows user (DPAPI) |
-| `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
-| `src/poe2_assistant/plan.py` | Upgrade plan per character (`plan.json`, readable copy `plan.md`) |
-| `src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
-| `src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
-| `src/poe2_assistant/server.py` | Local web server for the browser UI and its JSON API |
-| `src/poe2_assistant/web/` | Browser UI (plain HTML, CSS and JavaScript, no build step) |
-| `src/poe2_assistant/lua/` | Lua scripts that run inside PoB, e.g. `build_info.lua`, `compare_item.lua`, `craft.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua`, `import.lua`; `common.lua` holds shared code (quest rewards, conditions) |
-| `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
+| `system/src/poe2_assistant/__main__.py` | Terminal entry point, character selection, reading notes |
+| `system/src/poe2_assistant/config.py` | Reads `config.toml` |
+| `system/src/poe2_assistant/builds.py` | Character folders and build files |
+| `system/src/poe2_assistant/poe_api.py`, `importer.py` | Character import from the Path of Exile API with PoB's login |
+| `system/src/poe2_assistant/updater.py` | Updates the installed Path of Building and the tool itself |
+| `system/src/poe2_assistant/history.py` | Build history (a snapshot whenever the build file changed) |
+| `system/src/poe2_assistant/agent.py` | Conversation loop with OpenCode Go, system prompt, item detection |
+| `system/src/poe2_assistant/secrets.py` | The OpenCode API key, encrypted for your Windows user (DPAPI) |
+| `system/src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
+| `system/src/poe2_assistant/plan.py` | Upgrade plan per character (`plan.json`, readable copy `plan.md`) |
+| `system/src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
+| `system/src/poe2_assistant/lua_runner.py` | Starts PoB without a window (one process per call) |
+| `system/src/poe2_assistant/server.py` | Local web server for the browser UI and its JSON API |
+| `system/src/poe2_assistant/web/` | Browser UI (plain HTML, CSS and JavaScript, no build step) |
+| `system/src/poe2_assistant/lua/` | Lua scripts that run inside PoB, e.g. `build_info.lua`, `compare_item.lua`, `craft.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua`, `import.lua`; `common.lua` holds shared code (quest rewards, conditions) |
+| `docs/` | Technical documentation, e.g. [how to add a tool](system/docs/adding-a-tool.md) |
 | `AGENTS.md` | Instructions for AI agents (Claude Code, Codex, Cursor, Copilot and others): installing the tool, using its HTTP and Python API for a character, and working on the code. `CLAUDE.md` points to it |
 | `tests/` | Tests that need neither PoB nor OpenCode Go |
 | `config.example.toml` | Example configuration (contains no credentials) |
@@ -153,7 +153,7 @@ poe2-assistant --serve
 Then open http://127.0.0.1:8766. One window for everything: overview, the passive tree (drawn with PoB's own graphics, with the best reachable nodes highlighted), item comparison, crafting, support gems, the upgrade plan, the assistant chat, and the Settings view
 (OpenCode Go API key and chat model). It adapts to any screen, from a phone to an ultra-wide display such as 2560 × 720.
 The look follows Apple's 2026 design language: navigation, toolbar, chat and panels float as glass surfaces over the passive tree, which runs edge to edge underneath. With "reduce transparency" turned on in the system settings, the surfaces become solid.
-The interface uses the answer language from `config.toml` (`[assistant] language`); English, German and Polish are available. Translations live in `src/poe2_assistant/web/i18n.js`. In the Polish (and German) interface the names from the game itself — items, gems, skills, stats, slots, currencies — stay in English, exactly as in game; only the surrounding interface text is translated.
+The interface uses the answer language from `config.toml` (`[assistant] language`); English, German and Polish are available. Translations live in `system/src/poe2_assistant/web/i18n.js`. In the Polish (and German) interface the names from the game itself — items, gems, skills, stats, slots, currencies — stay in English, exactly as in game; only the surrounding interface text is translated.
 
 Also in the UI: **Ctrl+K** searches views, actions, characters, passive nodes and stats, or sends the text to the assistant; on wide screens a stats rail shows the key numbers at all times; the tree has a node search and a **heat map** that colours every reachable node by its gain per point; the overview keeps a **history** of the build (a snapshot whenever the build file changed, with what changed).
 
@@ -187,8 +187,8 @@ poe2-assistant --ask "Summarise my build briefly."
   must support tool calling; the Settings list shows only OpenCode Go models that do. The API key comes from
   the Settings view (encrypted file) or the `OPENCODE_API_KEY` environment variable.
 - **Answer language:** set `[assistant] language` in `config.toml`, e.g. `"German"`.
-- **New tool:** see [docs/adding-a-tool.md](docs/adding-a-tool.md).
-- **Tests:** `python -m unittest discover -s tests`
+- **New tool:** see [docs/adding-a-tool.md](system/docs/adding-a-tool.md).
+- **Tests:** `python -m unittest discover -s system/tests`
 - **Run time:** every PoB call reloads the build (about 3 seconds); the model itself answers in seconds, so an answer takes roughly the PoB time of its tool calls.
 
 ## Known limitations

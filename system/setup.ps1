@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is many times faster without the progress bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Root = $PSScriptRoot
+$Root = Split-Path $PSScriptRoot -Parent   # the user folder; this script lives in system\
 $PythonVersion = "3.12.8"
 $PobRepo = "PathOfBuildingCommunity/PathOfBuilding-PoE2"
 $UserAgent = "poe2-build-assistant-setup"
@@ -49,7 +49,7 @@ if (Test-Path $Python) {
     Remove-Item $zip
     # The embedded Python ignores PYTHONPATH: its ._pth file lists the folders it imports from
     $pth = Get-ChildItem (Join-Path $Root "python") -Filter "python*._pth" | Select-Object -First 1
-    Add-Content -Path $pth.FullName -Value "..\src" -Encoding ascii
+    Add-Content -Path $pth.FullName -Value "..\system\src" -Encoding ascii
     Info "Installed in .\python"
 }
 & $Python -c "import sys, tomllib, ssl, ctypes; print('   Python', sys.version.split()[0], 'ok')"
@@ -115,7 +115,7 @@ if (Test-Path $config) {
     if (-not $Model) { $Model = "deepseek-v4.1-flash" }
     if (-not $Language) { $Language = switch ((Get-Culture).TwoLetterISOLanguageName) { "de" { "German" } "pl" { "Polish" } default { "English" } } }
     @"
-# Written by setup.ps1. See config.example.toml for all options.
+# Written by setup.ps1. See system\config.example.toml for all options.
 
 [pob]
 path = "pob"

@@ -7,8 +7,10 @@ from dataclasses import dataclass
 
 from . import secrets
 
-# Repository root (src/poe2_assistant/config.py -> two levels up)
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Layout: the application code lives in system/, the user folder above it (start.cmd, config.toml,
+# characters/, pob/, python/) is REPO. APP_ROOT is system/ itself.
+APP_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO = os.path.dirname(APP_ROOT)
 
 # OpenCode Go (OpenAI-compatible chat completions). The model must support tool calling;
 # the Settings view lists the ones available on Go.

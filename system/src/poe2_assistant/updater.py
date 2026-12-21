@@ -274,7 +274,8 @@ def _update_zip(root: str, log, verify=None, repo: str = TOOL_REPO, branch: str 
         log("Downloading the newest version of the assistant ...")
         _download(f"https://codeload.github.com/{repo}/zip/{sha}", zip_path)
         new = _unpack(zip_path, work)
-        if not os.path.isfile(os.path.join(new, "src", "poe2_assistant", "server.py")):
+        if not (os.path.isfile(os.path.join(new, "system", "src", "poe2_assistant", "server.py"))
+                or os.path.isfile(os.path.join(new, "src", "poe2_assistant", "server.py"))):
             raise RuntimeError("The download is not this tool.")
         # Replaced files go to a backup inside the work folder, so a failed test can put them back
         backup = os.path.join(work, "previous")
@@ -311,7 +312,7 @@ def _update_zip(root: str, log, verify=None, repo: str = TOOL_REPO, branch: str 
 def verify_tool(root: str, pob: str, build: tuple[str, str] | None = None) -> None:
     """Test of a freshly updated tool before it restarts: its Python code loads, and its Lua scripts calculate
     with the installed Path of Building. Raises on failure."""
-    src = os.path.join(root, "src")
+    src = os.path.join(root, "system", "src") if os.path.isdir(os.path.join(root, "system", "src")) else os.path.join(root, "src")
     r = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {src!r}); import poe2_assistant.server"],
                        capture_output=True, text=True, timeout=120, creationflags=_NO_WINDOW)
     if r.returncode != 0:

@@ -20,7 +20,7 @@ API = "https://api.pathofexile.com"
 TOKEN_URL = "https://www.pathofexile.com/oauth/token"
 # The app's own PoE login (Settings / Add character dialog, poe_login.py), stored encrypted (DPAPI)
 # next to config.toml. It is preferred over the login Path of Building saved; that stays a fallback.
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # user folder (system/ is one level below it)
 TOKEN_FILE = os.path.join(REPO, ".poe-token.dpapi")
 CLIENT_ID = "pob"   # Path of Building's public OAuth client; the login flow mirrors PoB's (poe_login.py)
 # PoB's program file: installed releases use spaces, the source layout (runtime/) keeps the placeholder

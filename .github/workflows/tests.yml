@@ -25,4 +25,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run the tests
-        run: python -m unittest discover -s tests
+        run: python -m unittest discover -s system/tests
