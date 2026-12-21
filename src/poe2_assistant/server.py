@@ -238,7 +238,10 @@ def make_handler(app: App):
             if method == "POST":
                 body = self._body()
                 if what == "compare":
-                    text = str(body.get("text") or "").strip()
+                    text = body.get("text") or ""
+                    if isinstance(text, dict):  # Windows PowerShell 5 sends Get-Content output as {"value": ...}
+                        text = text.get("value") or ""
+                    text = str(text).strip()
                     if not text:
                         raise ValueError("Paste an item text first.")
                     text = from_trade_site(text) or text  # text copied from the trade site has no "Rarity:" line

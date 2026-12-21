@@ -89,9 +89,12 @@ def _download(url: str, dest: str) -> None:
 
 
 def _unpack(zip_path: str, dest: str) -> str:
-    """Unpacks the archive into dest and returns the folder inside it. tar is much faster than zipfile."""
+    """Unpacks the archive into dest and returns the folder inside it. tar is much faster than zipfile.
+    On Windows Windows' own tar by its full path: the one found first may be GNU tar (Git Bash), which reads
+    "C:" as a remote host."""
+    tar = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe") if os.name == "nt" else "tar"
     try:
-        r = subprocess.run(["tar", "-xf", zip_path, "-C", dest], capture_output=True,
+        r = subprocess.run([tar, "-xf", zip_path, "-C", dest], capture_output=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         ok = r.returncode == 0
     except OSError:

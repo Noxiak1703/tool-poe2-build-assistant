@@ -82,8 +82,14 @@ if ($SkipPoB) {
         $tmp = Join-Path $env:TEMP ("pob-poe2-" + [guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Path $tmp | Out-Null
         Info "Unpacking ..."
-        # tar is much faster than Expand-Archive for many files
-        if ((Run-Native "tar" @("-xf", $zip, "-C", $tmp)) -ne 0) { throw "Unpacking Path of Building failed." }
+        # Windows' own tar is much faster than Expand-Archive for many files. Named with its full path: from Git Bash,
+        # "tar" is GNU tar, which reads "C:" as a remote host
+        $tar = Join-Path $env:SystemRoot "System32\tar.exe"
+        if (Test-Path $tar) {
+            if ((Run-Native $tar @("-xf", $zip, "-C", $tmp)) -ne 0) { throw "Unpacking Path of Building failed." }
+        } else {
+            Expand-Archive -Path $zip -DestinationPath $tmp -Force
+        }
         $unpacked = Get-ChildItem $tmp -Directory | Select-Object -First 1
         # Keep the PoB login (Settings.xml) and saved builds of an earlier version
         if (Test-Path $Pob) {
