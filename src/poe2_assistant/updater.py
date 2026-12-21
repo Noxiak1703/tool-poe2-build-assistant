@@ -313,7 +313,12 @@ def verify_tool(root: str, pob: str, build: tuple[str, str] | None = None) -> No
                        capture_output=True, text=True, timeout=120, creationflags=_NO_WINDOW)
     if r.returncode != 0:
         raise RuntimeError("the code does not load: " + (r.stderr.strip().splitlines() or ["?"])[-1])
-    probe(pob, build)
+    if os.path.isfile(os.path.join(src, "poe2_assistant", "lua", "smoke.lua")):
+        probe(pob, build)
+    elif build:  # a version from before smoke.lua: its build overview must still work
+        out = pob_calls.run(pob, "build_info.lua", os.path.abspath(build[0]), config=build[1], timeout=180)
+        if "error" in out:
+            raise RuntimeError(f"build overview failed: {out['error']}")
 
 
 def check_tool(root: str = TOOL_ROOT, log=print, verify=None) -> dict:
