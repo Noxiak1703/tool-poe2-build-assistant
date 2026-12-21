@@ -42,6 +42,7 @@ The model in the chat (Ollama) and you (Claude) use the same tools. Two ways to 
 | `GET /api/c/<name>/passives?max_points=4` | Best reachable passives per point |
 | `GET /api/c/<name>/passive?node=<name or #id>` | What one node gives, or costs if it is removed |
 | `GET /api/c/<name>/gems?skill=<skill>&extra=<sockets>` | Support gem values, swaps, mana fixes |
+| `GET /api/c/<name>/tradefilter?slot=<slot>` | Filter values for the player's own trade search in one slot |
 | `GET /api/c/<name>/slots` | Per slot: resistances, attributes, life, EHP and damage with that slot empty |
 | `POST /api/c/<name>/compare` with `{"text": "<item text>", "slot": "auto"}` | Item compared with the worn one: damage, EHP, all resistances, attributes |
 | `GET /api/c/<name>/plan`, `POST .../plan` | The upgrade plan |
@@ -62,7 +63,7 @@ tb = Toolbox(cfg.pob_path, build_xml(folder), folder)
 print(tb.run("find_weak_spots", {}))
 ```
 
-Tool names: `build_overview`, `find_weak_spots`, `compare_item`, `slot_minimums`, `compare_bases`, `stat_value`, `craft_mods`, `suggest_passives`, `evaluate_passive`, `passive_respec`, `gem_options`, `gem_level`, and the plan tools `show_plan`, `add_plan_entry`, `update_plan_entry`, `recalculate_plan_entry` and `remove_plan_entry`. Their arguments are defined in `tools.py` (`TOOLS`). Every call reloads the build in PoB, which takes about 3 seconds. Respec and gem ratings take up to a minute.
+Tool names: `build_overview`, `find_weak_spots`, `compare_item`, `slot_minimums`, `trade_filter`, `compare_bases`, `stat_value`, `craft_mods`, `suggest_passives`, `evaluate_passive`, `passive_respec`, `gem_options`, `gem_level`, and the plan tools `show_plan`, `add_plan_entry`, `update_plan_entry`, `recalculate_plan_entry` and `remove_plan_entry`. Their arguments are defined in `tools.py` (`TOOLS`). Every call reloads the build in PoB, which takes about 3 seconds. Respec and gem ratings take up to a minute.
 
 ## Workflow for build questions
 
@@ -72,7 +73,7 @@ Tool names: `build_overview`, `find_weak_spots`, `compare_item`, `slot_minimums`
 - **Stat weights:** use `stat_value` (or `craft_mods` for one slot) and show the table. Measure instead of guessing. Attributes can carry hidden value, while some lines (local evasion runes, mana regeneration, stun threshold) are often worth almost nothing.
 - **Crafting:** check open prefixes and suffixes and the item level, which caps the tiers. Show what each possible modifier is worth (`craft_mods`), then name the method (Exalted Orb, essence, omen) and its risk.
 - **Free passive points** must be calculated from the level, the quest points and the allocated points. The tree's point count is not the number of free points.
-- **Trade filters:** give them as text (minimum values, weighted sums, count groups). `slot_minimums` gives the minimum resistances and attributes, and `find_weak_spots` the level and attribute limits.
+- **Trade filters:** use `trade_filter` for a slot (or the "Trade filter" button in the Items view). It gives the item class, maximum level and attribute requirements, minimum values (pseudo stats) so no gap opens, what to keep from the worn item, and weights for a weighted sum. The player enters them on the trade site; never search there yourself.
 
 ## PoB and PoE2 pitfalls
 

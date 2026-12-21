@@ -184,6 +184,9 @@ def make_handler(app: App):
                     return {**ov, "weak_spots": weak_spots(ov)} if "error" not in ov else ov
                 if what == "craft/bases":
                     return c.cached("craft/bases", lambda: pob.craft(c.cfg.pob_path, c.xml, "bases", config=tb.config))  # cached() locks
+                if what == "tradefilter":
+                    slot = q.get("slot") or ""
+                    return c.cached(f"tradefilter:{slot}", lambda: tb.trade_filter(slot))
                 if what == "slots":
                     r = c.cached("slots", lambda: pob.slot_needs(c.cfg.pob_path, c.xml, config=tb.config))
                     return {**r, "endgame": is_endgame(c.cached("overview", tb.overview))} if "error" not in r else r

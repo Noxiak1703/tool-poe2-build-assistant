@@ -5,6 +5,7 @@ Results are condensed (changes only, facts precomputed) so the model reads them 
 import datetime
 import json
 import os
+import re
 
 from . import history, pob
 from .plan import Plan, PlanError, checks as plan_checks, progress
@@ -161,6 +162,19 @@ TOOLS = [
                            "filters for a slot.",
             "parameters": {"type": "object", "properties": {
                 "slot": {"type": "string", "description": "Gear slot, e.g. 'Belt' or 'Ring 2' (optional; all slots without)"}}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "trade_filter",
+            "description": "Filter values for the player's own search on the trade site for one gear slot: item class, "
+                           "maximum level and attribute requirements, minimum resistances and attributes so no gap "
+                           "opens, what the worn item has that should be kept (life, movement speed, ...), and weights "
+                           "for a weighted sum of the most valuable modifiers. The tool never searches the trade site.",
+            "parameters": {"type": "object", "properties": {
+                "slot": {"type": "string", "description": "Gear slot, e.g. 'Boots', 'Ring 2', 'Weapon 1'"}},
+                "required": ["slot"]},
         },
     },
     {
@@ -432,6 +446,111 @@ def condense_slot_needs(r: dict, endgame: bool) -> dict:
         "note": ("replacement_needs are minimums with the slot empty: a replacement must bring at least these "
                  "resistances, or another item must make up the gap. Its own attribute requirements come on top of "
                  "attributes_missing_without_it. without_it is what the build loses with the slot empty (life, EHP, damage)."),
+    }
+
+
+def trade_stat(text: str) -> str:
+    """A modifier line as the trade site names it: every number and roll range becomes '#'."""
+    t = re.sub(r"\((-?[\d.]+)-(-?[\d.]+)\)", "#", text)
+    return re.sub(r"\d+(?:\.\d+)?", "#", t)
+
+
+def _upper_value(text: str) -> float | None:
+    """The best roll of a modifier line: the mean of the upper bounds of its ranges (or of its numbers)."""
+    ranges = re.findall(r"\((-?[\d.]+)-(-?[\d.]+)\)", text)
+    vals = [float(b) for _, b in ranges] or [float(x) for x in re.findall(r"\d+(?:\.\d+)?", text)]
+    return sum(vals) / len(vals) if vals else None
+
+
+# What the worn item has and a replacement should keep (pseudo stats of the trade site count every source)
+KEEP = (
+    (re.compile(r"^\+(\d+) to maximum Life$"), "+# total maximum Life"),
+    (re.compile(r"^\+(\d+) to maximum Energy Shield$"), "+# total maximum Energy Shield"),
+    (re.compile(r"^(\d+)% increased Movement Speed$"), "#% increased Movement Speed"),
+    (re.compile(r"^\+(\d+) to Spirit$"), "+# to Spirit"),
+)
+
+
+def condense_trade_filter(needs: dict, craft: dict | None, level: int, endgame: bool) -> dict:
+    """Filter values for a trade search in one slot. Only numbers from PoB; the player searches by hand."""
+    if "error" in needs:
+        return needs
+    if not needs.get("slots"):
+        return {"error": "Nothing is equipped in this slot. Use slot_minimums for the whole build, or compare_item."}
+    s, now = needs["slots"][0], needs["now"]
+    w = s["without"]
+    required, pseudo = [], []
+    for k in ("Fire", "Cold", "Lightning"):
+        miss = w["resistances"][k]["missing"]
+        if miss > 0:
+            pseudo.append({"stat": f"+#% total to {k} Resistance", "min": miss, "why": "missing with the slot empty"})
+    chaos_share = w["resistances"]["Chaos"]["missing"] - now["resistances"]["Chaos"]["missing"]
+    if chaos_share > 0:
+        pseudo.append({"stat": "+#% total to Chaos Resistance", "min": chaos_share,
+                       "why": "keeps today's chaos resistance" + ("; more is welcome in the endgame" if endgame else "")})
+    names = {"Str": "Strength", "Dex": "Dexterity", "Int": "Intelligence"}
+    for a, v in w["attributes"].items():
+        if v["missing"] > 0:
+            pseudo.append({"stat": f"+# total to {names[a]}", "min": v["missing"], "why": "other items need it"})
+    if (w.get("spiritUnreserved") or 0) < 0:
+        required.append({"stat": "+# to Spirit", "min": -w["spiritUnreserved"], "why": "reserved skills need it"})
+    keep, runes = [], []
+    for line in s.get("lines") or []:
+        if line["kind"] == "rune":
+            runes.append(line["text"])
+            continue
+        for rx, stat in KEEP:
+            m = rx.match(line["text"])
+            if m:
+                keep.append({"stat": stat, "min": int(m.group(1)), "why": f"the worn item has {line['text']}"})
+    # Keep: one entry per stat (an item can have the same stat twice, e.g. implicit and explicit)
+    merged = {}
+    for k in keep:
+        if k["stat"] in merged:
+            merged[k["stat"]]["min"] += k["min"]
+        else:
+            merged[k["stat"]] = dict(k)
+    # Weighted sum: damage modifiers, or for pieces without any, defence modifiers. Resistances stay out: they only
+    # count up to the maximum, which the minimum values above already cover.
+    weighted, weighted_for = [], None
+    if craft and "error" not in craft:
+        seen = set()
+        no_res = lambda x: "Resistance" not in x["modifier"]  # noqa: E731
+        dmg = [x for x in craft.get("best_for_damage") or [] if no_res(x)][:5]
+        dfn = [x for x in craft.get("best_for_defence") or [] if no_res(x)][:4]
+        weighted_for, key = ("damage", "main_skill_damage_percent") if dmg else ("EHP", "ehp_percent")
+        for x in dmg or dfn:
+            stat = trade_stat(x["modifier"].split(" / ")[0])
+            top = _upper_value(x["modifier"].split(" / ")[0])
+            gain = x.get(key) or 0
+            if stat in seen or not top or gain <= 0:
+                continue
+            seen.add(stat)
+            weighted.append({"stat": stat, "gain_per_point": gain / top, "best_roll": x["modifier"],
+                             "gain_at_best_roll": f"{weighted_for} {gain:+.1f} %"})
+        best = max((x["gain_per_point"] for x in weighted), default=0)
+        for x in weighted:
+            x["weight"] = round(x.pop("gain_per_point") / best, 2) if best else 0
+        weighted.sort(key=lambda x: -x["weight"])
+    item = s.get("item") or {}
+    if item.get("physicalDps"):
+        # Weapons: the trade site has a weapon filter for physical damage per second
+        merged["pDPS"] = {"stat": "Physical DPS (weapon filter)", "min": item["physicalDps"], "why": "the worn weapon's"}
+    return {
+        "slot": s["slot"],
+        "item_class": s.get("itemClass"),
+        "worn_item": item.get("name") or item.get("base"),
+        "requirements": {"max_level": level,
+                         **{f"max_{names[a].lower()}": int(v["value"]) for a, v in w["attributes"].items()}},
+        "minimum_values": required + pseudo,
+        "keep_from_worn_item": list(merged.values()),
+        **({"runes_on_worn_item": runes} if runes else {}),
+        "weighted_sum": weighted,
+        **({"weighted_sum_rates": weighted_for} if weighted else {}),
+        "note": ("For the player's own search on the trade site; the tool never searches there. Pseudo stats ('total') "
+                 "count every source on the item. Minimum values close the gap the swap would open; requirements are the "
+                 "attributes with the slot empty. Runes come off with the worn item and can be socketed again. "
+                 "Weighted sum: weight 1 is the most valuable modifier per point; set the sum's minimum yourself."),
     }
 
 
@@ -941,6 +1060,21 @@ class Toolbox:
         self.items.append(text)
         return len(self.items)
 
+    def trade_filter(self, slot: str) -> dict:
+        if not slot or slot == "auto":
+            return {"error": "Name a gear slot, e.g. 'Boots' or 'Ring 2'."}
+        needs = pob.slot_needs(self.pob_path, self.build_xml, slot, config=self.config)
+        if "error" in needs or not needs.get("slots"):
+            return condense_trade_filter(needs, None, 0, False)
+        craft = None
+        a = {"base": "", "slot": slot, "ilvl": 82, "mods": [], "rank": True}
+        mods = pob.craft(self.pob_path, self.build_xml, "mods", a, config=self.config)
+        if "error" not in mods:
+            a["base"] = mods["base"]
+            craft = condense_craft(mods, pob.craft(self.pob_path, self.build_xml, "evaluate", a, config=self.config))
+        ov = self.overview()
+        return condense_trade_filter(needs, craft, ov.get("level") or 0, is_endgame(ov))
+
     def overview(self) -> dict:
         if self._overview is None:
             self._overview = condense_overview(pob.build_info(self.pob_path, self.build_xml, config=self.config))
@@ -1122,6 +1256,8 @@ class Toolbox:
             if name == "stat_value":
                 r = pob.stat_value(self.pob_path, self.build_xml, [str(x) for x in args.get("lines") or []], config=self.config)
                 return json.dumps(r, ensure_ascii=False)
+            if name == "trade_filter":
+                return json.dumps(self.trade_filter(str(args.get("slot") or "")), ensure_ascii=False)
             if name == "slot_minimums":
                 r = pob.slot_needs(self.pob_path, self.build_xml, str(args.get("slot") or ""), config=self.config)
                 return json.dumps(condense_slot_needs(r, is_endgame(self.overview())), ensure_ascii=False)

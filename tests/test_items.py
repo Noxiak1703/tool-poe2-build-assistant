@@ -222,6 +222,39 @@ class CondensePassives(unittest.TestCase):
         end = condense_slot_needs(r, endgame=True)["slots"][0]["replacement_needs"]
         self.assertEqual(end[1], "Chaos resistance +70 % to reach the maximum (+21 % only to keep today's value)")
 
+    def test_trade_filter(self):
+        from poe2_assistant.tools import condense_trade_filter, trade_stat
+        self.assertEqual(trade_stat("+(26-30)% to Lightning Resistance"), "+#% to Lightning Resistance")
+        self.assertEqual(trade_stat("Adds (12-19) to (22-32) Physical Damage"), "Adds # to # Physical Damage")
+
+        def view(light, int_missing=0, int_value=60):
+            res = {k: {"value": 75, "overcap": 0, "missing": 0} for k in ("Fire", "Cold", "Lightning", "Chaos")}
+            res["Lightning"]["missing"] = light
+            attrs = {a: {"value": 50, "required": 50, "missing": 0} for a in ("Str", "Dex")}
+            attrs["Int"] = {"value": int_value, "required": 61, "missing": int_missing}
+            return {"life": 2000, "ehp": 7000, "dps": 100, "spiritUnreserved": 0, "resistances": res, "attributes": attrs}
+
+        needs = {"now": view(0), "slots": [{"slot": "Boots", "itemClass": "Boots", "item": {"name": "Dire Hoof, Cavalry Boots"},
+                                            "lines": [{"kind": "rune", "text": "+18% to Lightning Resistance"},
+                                                      {"kind": "explicit", "text": "30% increased Movement Speed"},
+                                                      {"kind": "explicit", "text": "+155 to maximum Life"}],
+                                            "without": view(37, int_missing=1, int_value=69)}]}
+        craft = {"best_for_damage": [], "best_for_defence": [
+            {"modifier": "+(41-45)% to Lightning Resistance", "ehp_percent": 17.3},
+            {"modifier": "+(140-159) to maximum Life", "ehp_percent": 7.5},
+            {"modifier": "(92-100)% increased Evasion Rating", "ehp_percent": 4.0}]}
+        f = condense_trade_filter(needs, craft, 78, endgame=False)
+        self.assertEqual(f["requirements"]["max_intelligence"], 69)
+        self.assertEqual([(x["stat"], x["min"]) for x in f["minimum_values"]],
+                         [("+#% total to Lightning Resistance", 37), ("+# total to Intelligence", 1)])
+        self.assertEqual({x["stat"]: x["min"] for x in f["keep_from_worn_item"]},
+                         {"#% increased Movement Speed": 30, "+# total maximum Life": 155})
+        self.assertEqual(f["runes_on_worn_item"], ["+18% to Lightning Resistance"])
+        # Resistances stay out of the weighted sum (the minimums cover them); the best per point has weight 1
+        self.assertEqual([x["stat"] for x in f["weighted_sum"]], ["+# to maximum Life", "#% increased Evasion Rating"])
+        self.assertEqual(f["weighted_sum"][0]["weight"], 1.0)
+        self.assertEqual(f["weighted_sum_rates"], "EHP")
+
     def test_respec_conditions_and_mana_note_once(self):
         from poe2_assistant.tools import condense_respec
         mana = {"kind": "manaShort", "manaMissingPerSecond": 28.6}
