@@ -22,6 +22,7 @@ pob/
 
 # Written by the updater
 .tool-version
+poe2-build-assistant-PL.zip
 .tree-cache/
 pob.old/
 .pob-update-*/

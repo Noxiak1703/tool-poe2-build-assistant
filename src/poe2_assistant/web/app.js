@@ -238,6 +238,31 @@ async function startPoeLogin() {
   } catch (e) { if (msg) msg.textContent = e.message; }
 }
 $("poeLoginBtn").onclick = startPoeLogin;
+async function loadUpdateStatus() {
+  const el = $("updState");
+  if (!el) return null;
+  try {
+    const r = await call("/api/characters");
+    const tl = r.tool || {};
+    const when = tl.checked ? new Date(tl.checked * 1000).toLocaleString() : "–";
+    el.textContent = `${t("Version")}: ${(tl.current || "–").slice(0, 7)} · ${t("Last checked")}: ${when}` +
+      (tl.message ? ` · ${tl.message}` : "") + (tl.restart_needed ? ` · ${t("Restart the app to finish the update.")}` : "");
+    return tl;
+  } catch { return null; }
+}
+let updPoll = null;
+$("updCheckBtn").onclick = async () => {
+  const btn = $("updCheckBtn");
+  btn.disabled = true;
+  $("updState").textContent = t("Checking for updates…");
+  try { await call("/api/updates/check", {}); } catch (e) { $("updState").textContent = e.message; }
+  clearInterval(updPoll);
+  let tries = 0;
+  updPoll = setInterval(async () => {
+    const tl = await loadUpdateStatus();
+    if (!tl || tl.state !== "checking" || ++tries > 20) { clearInterval(updPoll); btn.disabled = false; }
+  }, 3000);
+};
 $("poeLogoutBtn").onclick = async () => { try { renderPoeLogin(await call("/api/poe-login/disconnect", {})); } catch (e) { $("poeLoginMsg").textContent = e.message; } };
 document.querySelectorAll(".nav button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
 matchMedia("(min-width: 1180px)").addEventListener("change", () => { if (S.view === "chat") show("overview"); });

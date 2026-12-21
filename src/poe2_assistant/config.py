@@ -37,6 +37,8 @@ class Config:
     tls_key: str | None = None
     update_pob: bool = True                # keep the Path of Building that setup installed up to date (updater.py)
     update_tool: bool = True               # update the tool itself from GitHub and restart (updater.py)
+    update_repo: str = "prevenom/tool-poe2-build-assistant"   # GitHub repo the tool updates itself from
+    update_branch: str = "main"              # branch of that repo to follow (zip installs; clones must be on it)
 
 
 def read_toml(path: str) -> dict:
@@ -84,6 +86,8 @@ def load(path: str | None = None) -> Config:
         tls_key=_path(d.get("server", {}).get("tls_key")),
         update_pob=bool(d.get("updates", {}).get("pob", True)),
         update_tool=bool(d.get("updates", {}).get("tool", True)),
+        update_repo=str(d.get("updates", {}).get("repo") or "prevenom/tool-poe2-build-assistant"),
+        update_branch=str(d.get("updates", {}).get("branch") or "main"),
     )
 
 

@@ -189,6 +189,10 @@ def make_handler(app: App):
                     body = self._body()
                     key = str(body.get("apiKey") or "").strip() or app.cfg.api_key
                     return self._json(test_opencode_connection(app.cfg, key, str(body.get("model") or "").strip()))
+                if path == "/api/updates/check" and method == "POST":
+                    if self.client_address[0] not in LOOPBACK:
+                        return self._json({"error": "Updates can only be checked from this PC."}, 403)
+                    return self._json(_start_update_check(app))
                 if path == "/api/poe-login/status" and method == "GET":
                     return self._json(poe_login.status(app.cfg.pob_path))
                 if path in ("/api/poe-login/start", "/api/poe-login/disconnect") and method == "POST":
@@ -551,6 +555,27 @@ def _uuid4() -> str:
     return str(uuid.uuid4())
 
 
+def _run_update_check(app: "App") -> None:
+    """One update pass now (the same checks the background loop runs at startup and every 6 hours)."""
+    cfg = app.cfg
+    b = app.probe_build()
+    if cfg.update_tool:
+        updater.check_tool(log=lambda s: None, verify=lambda root: updater.verify_tool(root, cfg.pob_path, b),
+                           repo=cfg.update_repo, branch=cfg.update_branch)
+        if updater.tool_status.get("updated") and not updater.tool_status.get("restarting"):
+            updater.tool_status["restart_needed"] = True   # a manual check never restarts the app by surprise
+    if cfg.update_pob:
+        before = updater.status.get("current")
+        updater.check_and_update(cfg.pob_path, log=lambda s: None, build=b)
+        if updater.status.get("updated") and updater.status.get("current") != before:
+            app.forget_all()
+
+
+def _start_update_check(app: "App") -> dict:
+    threading.Thread(target=_run_update_check, args=(app,), daemon=True).start()
+    return {"tool": updater.tool_status, "pob": updater.status}
+
+
 def condense_respec_full(c: "Character", level: int = 0) -> dict:
     """Full-tree plan for the Tree view: passive_respec with full=True, condensed for the UI.
     level>0 budgets that target character level instead of the current one (the whole endgame tree)."""
@@ -695,7 +720,8 @@ def serve(cfg, host: str = "127.0.0.1", port: int = 8766) -> None:
         # Game data comes from Path of Building, and the tool itself from GitHub: keep both current
         # (checks now and every few hours). restart.cmd only knows the standard port.
         updater.run_in_background(cfg.pob_path, on_update=app.forget_all, update_pob=cfg.update_pob,
-                                  update_tool=cfg.update_tool, can_restart=port == 8766, build=app.probe_build)
+                                  update_tool=cfg.update_tool, can_restart=port == 8766, build=app.probe_build,
+                                  repo=cfg.update_repo, branch=cfg.update_branch)
     shown = "127.0.0.1" if host in ("0.0.0.0", "") else host
     print(f"PoE2 build assistant: http://{shown}:{port}" + (f"  and  https://{shown}:{port}" if httpd.tls else "")
           + "  (Ctrl+C to stop)")

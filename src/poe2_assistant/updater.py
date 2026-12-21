@@ -206,7 +206,7 @@ def check_and_update(pob: str, log=print, build=None) -> dict:
 
 # ---------- The tool itself ----------
 TOOL_REPO = "prevenom/tool-poe2-build-assistant"
-TOOL_BRANCH = "main"
+TOOL_BRANCH = "main"   # defaults; config.toml [updates] repo/branch override them (see config.py)
 # Never replaced by an update: settings, personal data and what setup installed
 TOOL_KEEP = {".git", ".tool-version", "config.toml", "characters", "tls", "python", "pob", "pob.old"}
 tool_status = {"state": "idle", "current": None, "latest": None, "checked": None, "updated": None, "message": None,
@@ -233,23 +233,23 @@ def tool_version(root: str = TOOL_ROOT) -> str | None:
     return None
 
 
-def _update_git(root: str, verify=None) -> tuple[bool, str]:
+def _update_git(root: str, verify=None, branch: str = TOOL_BRANCH) -> tuple[bool, str]:
     """(updated, message) for a git clone."""
-    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    if branch != TOOL_BRANCH:
-        return False, f"Not updated: the clone is on branch '{branch}', not '{TOOL_BRANCH}'."
-    f = _git(root, "fetch", "--quiet", "origin", TOOL_BRANCH)
+    current_branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if current_branch != branch:
+        return False, f"Not updated: the clone is on branch '{current_branch}', not '{branch}'."
+    f = _git(root, "fetch", "--quiet", "origin", branch)
     if f.returncode != 0:
         raise RuntimeError(f.stderr.strip() or "git fetch failed")
-    tool_status["latest"] = _git(root, "rev-parse", f"origin/{TOOL_BRANCH}").stdout.strip()
-    behind = int(_git(root, "rev-list", "--count", f"HEAD..origin/{TOOL_BRANCH}").stdout.strip() or 0)
+    tool_status["latest"] = _git(root, "rev-parse", f"origin/{branch}").stdout.strip()
+    behind = int(_git(root, "rev-list", "--count", f"HEAD..origin/{branch}").stdout.strip() or 0)
     if not behind:
         return False, ""
     if _git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip():
         return False, "Not updated: the clone has local changes. Commit or discard them, or update by hand."
     old = _git(root, "rev-parse", "HEAD").stdout.strip()
     with pob_calls.paused():  # no PoB call may read the Lua scripts while they change
-        m = _git(root, "merge", "--ff-only", "--quiet", f"origin/{TOOL_BRANCH}")
+        m = _git(root, "merge", "--ff-only", "--quiet", f"origin/{branch}")
     if m.returncode != 0:
         return False, "Not updated: local commits differ from GitHub (no fast-forward). Update by hand."
     if verify:
@@ -262,9 +262,9 @@ def _update_git(root: str, verify=None) -> tuple[bool, str]:
     return True, f"{behind} new change{'s' if behind != 1 else ''} from GitHub."
 
 
-def _update_zip(root: str, log, verify=None) -> tuple[bool, str]:
+def _update_zip(root: str, log, verify=None, repo: str = TOOL_REPO, branch: str = TOOL_BRANCH) -> tuple[bool, str]:
     """(updated, message) for a folder from a zip download."""
-    sha = _get_json(f"https://api.github.com/repos/{TOOL_REPO}/commits/{TOOL_BRANCH}")["sha"]
+    sha = _get_json(f"https://api.github.com/repos/{repo}/commits/{branch}")["sha"]
     tool_status["latest"] = sha
     if tool_version(root) == sha:
         return False, ""
@@ -272,7 +272,7 @@ def _update_zip(root: str, log, verify=None) -> tuple[bool, str]:
     try:
         zip_path = os.path.join(work, "tool.zip")
         log("Downloading the newest version of the assistant ...")
-        _download(f"https://codeload.github.com/{TOOL_REPO}/zip/{sha}", zip_path)
+        _download(f"https://codeload.github.com/{repo}/zip/{sha}", zip_path)
         new = _unpack(zip_path, work)
         if not os.path.isfile(os.path.join(new, "src", "poe2_assistant", "server.py")):
             raise RuntimeError("The download is not this tool.")
@@ -324,7 +324,7 @@ def verify_tool(root: str, pob: str, build: tuple[str, str] | None = None) -> No
             raise RuntimeError(f"build overview failed: {out['error']}")
 
 
-def check_tool(root: str = TOOL_ROOT, log=print, verify=None) -> dict:
+def check_tool(root: str = TOOL_ROOT, log=print, verify=None, repo: str = TOOL_REPO, branch: str = TOOL_BRANCH) -> dict:
     """Checks GitHub for a newer version of the tool and installs it. Never raises. verify(root) tests the
     new version before it counts; if it raises, the update is undone."""
     if not _tool_lock.acquire(blocking=False):
@@ -332,11 +332,12 @@ def check_tool(root: str = TOOL_ROOT, log=print, verify=None) -> dict:
     try:
         before = tool_version(root)
         tool_status.update(state="checking", current=before, message=None)
+        tool_status.update(repo=repo, branch=branch)
         try:
             if os.path.isdir(os.path.join(root, ".git")):
-                updated, msg = _update_git(root, verify)
+                updated, msg = _update_git(root, verify, branch)
             else:
-                updated, msg = _update_zip(root, log, verify)
+                updated, msg = _update_zip(root, log, verify, repo, branch)
         except Exception as e:  # offline, no git, GitHub not reachable
             tool_status.update(state="idle", checked=time.time(), message=f"Update check failed: {e}")
             return tool_status
@@ -360,7 +361,7 @@ def restart(root: str = TOOL_ROOT) -> bool:
 
 
 def run_in_background(pob: str, on_update=None, log=print, update_pob=True, update_tool=True,
-                      can_restart=True, build=None) -> threading.Thread:
+                      can_restart=True, build=None, repo: str = TOOL_REPO, branch: str = TOOL_BRANCH) -> threading.Thread:
     """Checks now and then every CHECK_EVERY seconds. After a tool update the assistant restarts (if it runs on
     its standard port; otherwise it says that a restart is needed); after a PoB update on_update is called.
     build() returns (build XML, quests.json) of a character for the test calculations, or None."""
@@ -368,7 +369,7 @@ def run_in_background(pob: str, on_update=None, log=print, update_pob=True, upda
         while True:
             if update_tool:
                 b = build() if callable(build) else build
-                check_tool(log=log, verify=lambda root: verify_tool(root, pob, b))
+                check_tool(log=log, verify=lambda root: verify_tool(root, pob, b), repo=repo, branch=branch)
                 if tool_status.get("updated") and not tool_status.get("restarting"):
                     if can_restart and restart():
                         return
