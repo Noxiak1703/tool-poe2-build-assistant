@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: version 0.7.0, the first release. Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
+> Status: version 0.7.1. Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
 
 ## Purpose
 
