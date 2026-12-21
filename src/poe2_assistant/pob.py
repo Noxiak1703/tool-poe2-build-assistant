@@ -8,6 +8,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNNER = os.path.join(HERE, "lua_runner.py")
@@ -19,13 +21,47 @@ class PobError(RuntimeError):
     pass
 
 
+# Calls in progress, and a pause while the PoB folder is replaced by an update (updater.py)
+_gate = threading.Condition()
+_running = 0
+_paused = False
+
+
+@contextmanager
+def paused():
+    """Waits until no PoB call runs and holds new ones back until the block ends."""
+    global _paused
+    with _gate:
+        while _paused:
+            _gate.wait()
+        _paused = True
+        while _running:
+            _gate.wait()
+    try:
+        yield
+    finally:
+        with _gate:
+            _paused = False
+            _gate.notify_all()
+
+
 def run(pob_path: str, script: str, *args: str, timeout: int = 180, config: str | None = None) -> dict:
+    global _running
     cmd = [sys.executable, "-I", "-X", "utf8", RUNNER, pob_path, os.path.join(LUA_DIR, script), *args]
     env = dict(os.environ)
     env.pop("POBTOOL_CONFIG", None)
     if config:  # also when the file does not exist yet: the Lua side then applies its defaults
         env["POBTOOL_CONFIG"] = os.path.abspath(config)
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
+    with _gate:
+        while _paused:
+            _gate.wait()
+        _running += 1
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
+    finally:
+        with _gate:
+            _running -= 1
+            _gate.notify_all()
     for line in p.stdout.splitlines():
         if line.startswith(MARKER):
             return json.loads(line[len(MARKER):])

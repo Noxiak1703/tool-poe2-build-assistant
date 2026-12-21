@@ -64,6 +64,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/config.py` | Reads `config.toml` |
 | `src/poe2_assistant/builds.py` | Character folders and build files |
 | `src/poe2_assistant/poe_api.py`, `importer.py` | Character import from the Path of Exile API with PoB's login |
+| `src/poe2_assistant/updater.py` | Updates the installed Path of Building and the tool itself |
 | `src/poe2_assistant/history.py` | Build history (a snapshot whenever the build file changed) |
 | `src/poe2_assistant/agent.py` | Conversation loop with Ollama, system prompt, item detection |
 | `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
@@ -85,7 +86,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
   (`calcsTab:GetMiscCalculator`) and the item class. PoB itself is not modified.
 - **Build files:** PoB builds as XML, as PoB saves them.
 - **Browser UI:** `http://127.0.0.1:8766` by default (`--host`, `--port`). Tree graphics are read from your PoB clone (`src/TreeData`), not bundled.
-- **Path of Exile API:** only for the character import (`api.pathofexile.com`), with the login you made in Path of Building; the tool asks for no password. Apart from that, no internet access except what setup and Ollama need for downloads. The trade site is only linked, never searched.
+- **Path of Exile API:** only for the character import (`api.pathofexile.com`), with the login you made in Path of Building; the tool asks for no password. Apart from that, the tool only contacts GitHub (`api.github.com`, `codeload.github.com`) for updates, and setup and Ollama for downloads. The trade site is only linked, never searched.
 
 ## Setup
 
@@ -154,8 +155,9 @@ poe2-assistant --ask "Summarise my build briefly."
 
 ## Operation, maintenance and development
 
-- **After a PoE2 patch:** update PoB by running `setup.cmd` again (or `git pull` in your own PoB clone). The tool itself usually needs no change,
-  because all game data comes from PoB.
+- **Updates of Path of Building and the game:** all game data comes from PoB, so a game patch reaches the tool through a PoB update. The PoB that `setup.cmd` installed updates itself: the running assistant checks when it starts and every 6 hours, downloads a newer version (the latest release, or the newest development commit if you set up with `-PobDev`), keeps your PoB login and builds, and recalculates. While Path of Building itself is open, the update waits. A PoB folder of your own is never touched: update it with `git pull`.
+- **Updates of the tool itself:** at the same times the assistant checks GitHub for a newer version of itself. A git clone is fast-forwarded (only on `main` and without local changes); a folder from a zip download gets the newest files, while `config.toml`, `characters\`, `tls\`, `python\` and `pob\` stay. Then it restarts with `restart.cmd` and the browser page reloads by itself.
+- **Turning updates off:** `[updates] pob = false` or `tool = false` in `config.toml`.
 - **Reload in the browser UI:** imports the character again from the Path of Exile API when its `character.toml` has `poe_character`; otherwise it reads the build file again. If another local tool can re-import the character and rewrite that file, put its address in the character's `character.toml` as `refresh_url = "http://127.0.0.1:<port>/<path>"`; Reload then calls it with POST first. Only addresses on this PC are accepted.
 - **After re-importing the character:** save it in PoB. With `character.toml` pointing at that file, nothing else is needed; otherwise copy the new XML into the character folder.
 - **Different model:** set `[ollama] model` in `config.toml`. The model must support tool calling.

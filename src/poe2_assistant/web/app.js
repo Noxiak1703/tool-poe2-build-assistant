@@ -50,7 +50,8 @@ function setBusy(key, on) { on ? S.busy.add(key) : S.busy.delete(key); renderSta
 function renderStatus() {
   const busy = [...S.busy];
   const state = busy.length ? `<span class="dot busy"></span>${esc(t(busy[busy.length - 1]))}…` :
-    S.error ? `<span class="dot danger"></span><span class="err">${esc(S.error)}</span>` : `<span class="dot ok"></span>${t("Ready")}`;
+    S.error ? `<span class="dot danger"></span><span class="err">${esc(S.error)}</span>` :
+    S.notice ? `<span class="dot ok"></span>${esc(S.notice)}` : `<span class="dot ok"></span>${t("Ready")}`;
   let html = `<div class="grp state">${state}</div>`;
   const o = S.ov;
   if (o && !o.error) {
@@ -1455,10 +1456,36 @@ function showNotice(text) {
   clearTimeout(showNotice.t); showNotice.t = setTimeout(renderStatus, 12000);
 }
 
+// Path of Building updates itself in the server (game data comes from it): show it, and recalculate after one
+const POB_BUSY = "Updating Path of Building";
+function pobStatus(p) {
+  if (!p) return;
+  const was = S.pob; S.pob = p;
+  p.state === "updating" ? S.busy.add(POB_BUSY) : S.busy.delete(POB_BUSY);
+  if (p.state === "waiting") S.notice = t("A Path of Building update is ready. Close Path of Building so it can be installed.");
+  if (was && p.updated && p.updated !== was.updated) {
+    S.notice = t("Path of Building was updated to {v}. All numbers are recalculated.", { v: p.current });
+    if (S.char) pickChar(S.char);
+  }
+  renderStatus();
+}
+// The tool updates itself from GitHub and restarts: load the new page once the server runs the new version
+function toolStatus(tl) {
+  if (!tl) return;
+  if (!S.toolVersion) S.toolVersion = tl.current;
+  else if (tl.current && S.toolVersion && tl.current !== S.toolVersion) { location.reload(); return; }
+  if (tl.restarting) S.notice = t("The assistant was updated and restarts…");
+  else if (tl.updated) S.notice = t("The assistant was updated. Run restart.cmd to use the new version.");
+  renderStatus();
+}
+setInterval(async () => {
+  try { const r = await call("/api/characters"); toolStatus(r.tool); pobStatus(r.pob); } catch { /* server restarting */ }
+}, 60000);
 async function init() {
   renderStatus();
   try {
     const r = await call("/api/characters");
+    toolStatus(r.tool); pobStatus(r.pob);
     S.chars = r.characters;
     setLanguage(r.language);
     renderPointsSelect();

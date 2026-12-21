@@ -21,6 +21,8 @@ class Config:
     builds_dir: str | None = None  # optional extra folder with PoB builds
     tls_cert: str | None = None   # optional: certificate and key so the browser UI also answers https
     tls_key: str | None = None
+    update_pob: bool = True       # keep the Path of Building that setup installed up to date (updater.py)
+    update_tool: bool = True      # update the tool itself from GitHub and restart (updater.py)
 
 
 def read_toml(path: str) -> dict:
@@ -59,6 +61,8 @@ def load(path: str | None = None) -> Config:
         builds_dir=d.get("pob", {}).get("builds_dir"),
         tls_cert=_path(d.get("server", {}).get("tls_cert")),
         tls_key=_path(d.get("server", {}).get("tls_key")),
+        update_pob=bool(d.get("updates", {}).get("pob", True)),
+        update_tool=bool(d.get("updates", {}).get("tool", True)),
     )
 
 

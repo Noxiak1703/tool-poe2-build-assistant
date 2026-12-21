@@ -152,6 +152,11 @@ const TRANSLATIONS = {
       "Zu {p} % der Zeit aktiv gerechnet ({crit} % Krit-Chance bei {hits} Treffern pro Sekunde gegen ein Einzelziel). In Gruppen kritest du viel früher, dort ist es fast nie aktiv.",
     "Counted as active {p} % of the time ({crit} % crit chance at {hits} hits per second against a single target). In packs you crit much sooner, so it is almost always active there.":
       "Zu {p} % der Zeit aktiv gerechnet ({crit} % Krit-Chance bei {hits} Treffern pro Sekunde gegen ein Einzelziel). In Gruppen kritest du viel früher, dort ist es fast immer aktiv.",
+    "Updating Path of Building": "Path of Building wird aktualisiert",
+    "The assistant was updated and restarts…": "Der Assistent wurde aktualisiert und startet neu …",
+    "The assistant was updated. Run restart.cmd to use the new version.": "Der Assistent wurde aktualisiert. Starte restart.cmd, um die neue Version zu nutzen.",
+    "A Path of Building update is ready. Close Path of Building so it can be installed.": "Ein Update für Path of Building ist bereit. Schließe Path of Building, damit es installiert werden kann.",
+    "Path of Building was updated to {v}. All numbers are recalculated.": "Path of Building wurde auf {v} aktualisiert. Alle Zahlen werden neu berechnet.",
     "What a replacement needs": "Was ein Ersatz braucht",
     "Per slot: what the build would miss with the slot empty. A replacement must bring at least this, or another item must make up the gap.":
       "Pro Slot: was dem Build fehlen würde, wenn der Slot leer wäre. Ein Ersatz muss mindestens das mitbringen, oder ein anderes Item gleicht es aus.",

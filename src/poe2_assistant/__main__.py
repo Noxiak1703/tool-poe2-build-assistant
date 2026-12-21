@@ -102,12 +102,15 @@ def main() -> int:
     ap.add_argument("--serve", action="store_true", help="Start the browser UI")
     ap.add_argument("--host", default="127.0.0.1", help="Address for --serve (default 127.0.0.1, this PC only)")
     ap.add_argument("--port", type=int, default=8766, help="Port for --serve (default 8766)")
+    ap.add_argument("--no-updates", action="store_true", help="Do not update Path of Building or the tool (e.g. a test server)")
     a = ap.parse_args()
 
     try:
         cfg = config.load()
     except config.ConfigError as e:
         sys.exit(str(e))
+    if a.no_updates:
+        cfg.update_pob = cfg.update_tool = False
     if a.serve:
         from .server import serve
         serve(cfg, a.host, a.port)

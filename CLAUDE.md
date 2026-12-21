@@ -89,7 +89,7 @@ Tool names: `build_overview`, `find_weak_spots`, `compare_item`, `slot_minimums`
 - **Mechanics PoB does not calculate:** Ambush, Darkness, Stealth, Shades, Shadowcloak, Glory and Jagged Edge shards are listed in the overview under "not in this number". Bleed uptime is in the same position. Some skills and supports only have their drawback modelled. Give such effects as a range or suggest a test in game, and never call those nodes or gems worthless.
 - **Charms:** their buffs only count while active. Resistance from a charm on capped resistance is only overcap, and the character sheet does not show it.
 - **Spirit:** supports on a skill that reserves Spirit raise its reservation. Check that the Spirit is there before suggesting one.
-- **PoB versions:** the release and the development branch (`setup.cmd -PobDev`) can calculate very different damage for the same build. Say which one the tool uses when numbers disagree with another planner.
+- **PoB versions:** the release and the development branch (`setup.cmd -PobDev`) can calculate very different damage for the same build. Say which one the tool uses when numbers disagree with another planner. The installed PoB updates itself (`updater.py`, version in `pob/.version`), so numbers can change after an update without any change to the build.
 
 ## Working on the code
 
@@ -97,5 +97,6 @@ Tool names: `build_overview`, `find_weak_spots`, `compare_item`, `slot_minimums`
 - Whatever can be calculated is calculated in Lua or Python. The language model only phrases the answer. New facts for the model go into the condensed tool results in `tools.py` and, if needed, a rule in `agent.py`.
 - The browser UI is plain HTML, CSS and JavaScript in `src/poe2_assistant/web/` (no build step). Every visible text goes through `t()`, and its German translation goes into `i18n.js`.
 - How to add a tool: [docs/adding-a-tool.md](docs/adding-a-tool.md).
-- Tests: `python\python.exe -m unittest discover -s tests`. They need neither PoB nor Ollama. Check Lua changes against a real build as well. For UI checks, start a second server with `--port 8767` and stop it afterwards. Do not stop or restart the user's server on 8766; tell them to run `restart.cmd`.
+- Tests: `python\python.exe -m unittest discover -s tests`. They need neither PoB nor Ollama. Check Lua changes against a real build as well. For UI checks, start a second server with `--port 8767 --no-updates` and stop it afterwards. Do not stop or restart the user's server on 8766; tell them to run `restart.cmd`.
+- The running assistant updates itself from GitHub every 6 hours (`updater.py`). A clone with uncommitted changes, unpushed commits or on another branch is never updated. Start test servers with `--no-updates`, so they do not update Path of Building or the tool while you work.
 - Before each commit, check that no personal data is staged: the player's name, character names, e-mail addresses, local paths and tokens.

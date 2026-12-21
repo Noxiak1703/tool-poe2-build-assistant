@@ -17,3 +17,9 @@ __pycache__/
 # Installed by setup.ps1
 python/
 pob/
+
+# Written by the updater
+.tool-version
+pob.old/
+.pob-update-*/
+.tool-update-*/
