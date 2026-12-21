@@ -158,6 +158,15 @@ class CondenseComparison(unittest.TestCase):
         self.assertEqual(out["main_damage_skill_dps"], 100)
         self.assertEqual(out["skill_selected_in_pob_deals_no_damage"], "Buff")
 
+    def test_lost_skills_and_max_quality(self):
+        self.r["options"][1].update(lostSkills=["Parry"], newSkills=[], atMaxQuality={"quality": 20, "dps": 125})
+        best = condense_comparison(self.r)["options"][0]
+        self.assertEqual(best["slot"], "Weapon 2")
+        self.assertEqual(best["skills_lost"], ["Parry (granted by B)"])
+        self.assertNotIn("skills_gained", best)
+        self.assertEqual(best["at_max_quality_values"], {"quality": 20, "main_skill_damage_percent": 25.0})
+        self.assertIn("instead of +20.0 %", best["at_max_quality"])
+
     def test_error_is_passed_through(self):
         self.assertEqual(condense_comparison({"error": "broken"}), {"error": "broken"})
 
@@ -221,6 +230,53 @@ class CondensePassives(unittest.TestCase):
         self.assertEqual(s["without_it"], "life -100, EHP -10.0 %, main skill damage +0.0 %")
         end = condense_slot_needs(r, endgame=True)["slots"][0]["replacement_needs"]
         self.assertEqual(end[1], "Chaos resistance +70 % to reach the maximum (+21 % only to keep today's value)")
+
+    def test_trade_filter(self):
+        from poe2_assistant.tools import condense_trade_filter, trade_stat
+        self.assertEqual(trade_stat("+(26-30)% to Lightning Resistance"), "+#% to Lightning Resistance")
+        self.assertEqual(trade_stat("Adds (12-19) to (22-32) Physical Damage"), "Adds # to # Physical Damage")
+
+        def view(light, int_missing=0, int_value=60):
+            res = {k: {"value": 75, "overcap": 0, "missing": 0} for k in ("Fire", "Cold", "Lightning", "Chaos")}
+            res["Lightning"]["missing"] = light
+            attrs = {a: {"value": 50, "required": 50, "missing": 0} for a in ("Str", "Dex")}
+            attrs["Int"] = {"value": int_value, "required": 61, "missing": int_missing}
+            return {"life": 2000, "ehp": 7000, "dps": 100, "spiritUnreserved": 0, "resistances": res, "attributes": attrs}
+
+        needs = {"now": view(0), "slots": [{"slot": "Boots", "itemClass": "Boots", "item": {"name": "Dire Hoof, Cavalry Boots"},
+                                            "lines": [{"kind": "rune", "text": "+18% to Lightning Resistance"},
+                                                      {"kind": "explicit", "text": "30% increased Movement Speed"},
+                                                      {"kind": "explicit", "text": "+155 to maximum Life"}],
+                                            "without": view(37, int_missing=1, int_value=69)}]}
+        groups = [{"key": k, "tiers": [{"id": k, "lines": [line]}]} for k, line in (
+            ("light", "+(41-45)% to Lightning Resistance"), ("lc", "+(13-17)% to Lightning and Chaos Resistances"),
+            ("chaos", "+(24-27)% to Chaos Resistance"), ("life", "+(140-159) to maximum Life"),
+            ("str", "+(29-33) to Strength"), ("mom", "(6-8)% of Damage is taken from Mana before Life"),
+            ("phys", "Adds (12-19) to (22-32) Physical Damage to Attacks"))]
+        ranking = [{"key": "light", "id": "light", "dpsPercent": 0, "ehpPercent": 17.3},
+                   {"key": "lc", "id": "lc", "dpsPercent": 0, "ehpPercent": 10.5},
+                   {"key": "chaos", "id": "chaos", "dpsPercent": 0, "ehpPercent": 5.4},
+                   {"key": "life", "id": "life", "dpsPercent": 0, "ehpPercent": 7.5},
+                   {"key": "str", "id": "str", "dpsPercent": 0, "ehpPercent": 3.3},
+                   {"key": "mom", "id": "mom", "dpsPercent": 0, "ehpPercent": 17.3},
+                   {"key": "phys", "id": "phys", "dpsPercent": 21.0, "ehpPercent": 0}]
+        craft = ({"groups": groups}, {"ranking": ranking})
+        needs["now"]["resistances"]["Chaos"]["missing"] = 49
+        needs["now"]["manaShortPerSecond"] = 28.6
+        f = condense_trade_filter(needs, craft, 78, endgame=True)
+        self.assertEqual(f["requirements"]["max_intelligence"], 69)
+        self.assertEqual([(x["stat"], x["min"]) for x in f["minimum_values"]][:2],
+                         [("+#% total to Lightning Resistance", 37), ("+# total to Intelligence", 1)])
+        self.assertEqual({x["stat"]: x["min"] for x in f["keep_from_worn_item"]},
+                         {"#% increased Movement Speed": 30, "+# total maximum Life": 155})
+        self.assertEqual(f["runes_on_worn_item"], ["+18% to Lightning Resistance"])
+        # Elemental resistances (also hybrids) stay out; chaos counts while below its maximum; damage taken from
+        # mana is left out with a mana shortfall; Strength is worth about twice Life per point here
+        self.assertEqual([x["stat"] for x in f["weighted_sum_defence"]],
+                         ["+#% to Chaos Resistance", "+# to Strength", "+# to maximum Life"])
+        self.assertEqual(f["weighted_sum_defence"][0]["weight"], 1.0)
+        self.assertEqual([x["stat"] for x in f["weighted_sum_damage"]], ["Adds # to # Physical Damage to Attacks"])
+        self.assertIn("lacks mana", f["left_out_of_weights"][0])
 
     def test_respec_conditions_and_mana_note_once(self):
         from poe2_assistant.tools import condense_respec

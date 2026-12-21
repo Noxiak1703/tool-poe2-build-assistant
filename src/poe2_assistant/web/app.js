@@ -255,7 +255,10 @@ function renderItems() {
           t("Missing attributes: {list}", { list: Object.entries(o.missing_attributes).map(([a, n]) => `${t(STAT_NAMES[a])} ${fmt(n)}`).join(", ") })}</div>` +
         `<div class="fact"><span class="dot ${o.resistances_below_max_after.length ? "warn" : "ok"}"></span>${o.resistances_below_max_after.length ?
           esc(t("Below max afterwards: {list}", { list: Object.entries(o.resistances_missing_after || {})
-            .map(([k, n]) => t("{res} {v} % ({n} missing)", { res: t(k), v: fmt(o.resistances[k]?.after), n: fmt(n) })).join(", ") })) : t("All resistances at max")}</div></div>` +
+            .map(([k, n]) => t("{res} {v} % ({n} missing)", { res: t(k), v: fmt(o.resistances[k]?.after), n: fmt(n) })).join(", ") })) : t("All resistances at max")}</div>` +
+        (o.skills_lost?.length ? `<div class="fact"><span class="dot danger"></span>${esc(t("Skills lost with the swap: {list}", { list: o.skills_lost.join(", ") }))}</div>` : "") +
+        (o.skills_gained?.length ? `<div class="fact"><span class="dot ok"></span>${esc(t("New skills from this item: {list}", { list: o.skills_gained.join(", ") }))}</div>` : "") +
+        (o.at_max_quality_values ? `<div class="fact"><span class="dot warn"></span>${esc(t("At {q} % quality: {skill} damage {pct} (the numbers here use the item's real quality)", { q: o.at_max_quality_values.quality, skill: c.main_skill, pct: pct(o.at_max_quality_values.main_skill_damage_percent) }))}</div>` : "") + `</div>` +
       `<table class="t" style="margin-top:10px"><tr><th>${t("Resistance")}</th><th class="v">${t("Before")}</th><th class="v">${t("After")}</th></tr>` +
         Object.entries(o.resistances).map(([k, v]) => `<tr><td>${t(k)}</td><td class="v">${fmt(v.before)}</td><td class="v ${v.after !== v.before ? sign(v.after - v.before) : ""}">${fmt(v.after)}</td></tr>`).join("") + `</table>` +
       (Object.keys(o.other_stats_changed).length ? `<table class="t" style="margin-top:10px"><tr><th>${t("Other changes")}</th><th class="v">${t("Before → after")}</th><th class="v">${t("Change")}</th></tr>` +
@@ -325,12 +328,63 @@ function renderSlotNeeds() {
     return `<tr><td><b>${esc(t(s.slot))}</b><div class="muted" style="font-size:12px">${esc(s.item?.name || "")}</div></td>` +
       `<td>${needs.join(", ") || `<span class="muted">${t("none")}</span>`}</td>` +
       `<td>${attrs.join(", ") || `<span class="muted">${t("none")}</span>`}</td>` +
-      `<td class="v">${fmt(w.life - now.life)}</td><td class="v">${pct(rel(w.ehp, now.ehp))}</td><td class="v">${pct(rel(w.dps, now.dps))}</td></tr>`;
+      `<td class="v">${fmt(w.life - now.life)}</td><td class="v">${pct(rel(w.ehp, now.ehp))}</td><td class="v">${pct(rel(w.dps, now.dps))}</td>` +
+      `<td class="v"><button class="btn small" data-tf="${esc(s.slot)}">${t("Trade filter")}</button></td></tr>`;
   }).join("");
   el.innerHTML = h + `<section class="panel"><table class="t"><tr><th>${t("Slot")}</th><th>${t("Resistances needed")}</th><th>${t("Attributes needed")}</th>` +
-    `<th class="v">${t("Life")}</th><th class="v">EHP</th><th class="v">DPS</th></tr>${rows}</table>` +
+    `<th class="v">${t("Life")}</th><th class="v">EHP</th><th class="v">DPS</th><th></th></tr>${rows}</table>` +
     `<div class="note">${d.endgame && now.resistances.Chaos.missing > 0 ? `<span class="warn-text">${esc(t("Chaos resistance is {n} % below its maximum, an endgame target: every replacement with chaos resistance helps.", { n: fmt(now.resistances.Chaos.missing) }))}</span> ` : ""}` +
-    `${esc(t("Attributes: the replacement's own requirements come on top. Life, EHP and DPS: what the build loses with the slot empty."))}</div></section>`;
+    `${esc(t("Attributes: the replacement's own requirements come on top. Life, EHP and DPS: what the build loses with the slot empty."))}</div></section>` +
+    `<div id="tradeFilter"></div>`;
+  el.querySelectorAll("[data-tf]").forEach((b) => (b.onclick = () => loadTradeFilter(b.dataset.tf)));
+  renderTradeFilter();
+}
+// Filter values for the player's own trade search (the tool never searches the trade site)
+async function loadTradeFilter(slot) {
+  S.tf = { slot, busy: true }; renderTradeFilter();
+  $("tradeFilter").scrollIntoView({ behavior: "smooth", block: "start" });
+  try { S.tf = { slot, ...(await call(api("tradefilter") + "?slot=" + encodeURIComponent(slot))) }; }
+  catch (e) { S.tf = { slot, error: e.message }; }
+  renderTradeFilter();
+}
+function tradeFilterText(f) {
+  const L = [`${t("Trade filter")}: ${t(f.slot)} (${f.item_class})`, ""];
+  const r = f.requirements;
+  L.push(`${t("Requirements")}: ${t("level")} ≤ ${r.max_level}, Str ≤ ${r.max_strength}, Dex ≤ ${r.max_dexterity}, Int ≤ ${r.max_intelligence}`);
+  if (f.minimum_values.length) L.push("", `${t("Minimum values")}:`, ...f.minimum_values.map((x) => `  ${x.stat} ≥ ${fmt(x.min, x.min % 1 ? 1 : 0)}`));
+  if (f.keep_from_worn_item.length) L.push("", `${t("Keep from the worn item")}:`, ...f.keep_from_worn_item.map((x) => `  ${x.stat} ≥ ${fmt(x.min, x.min % 1 ? 1 : 0)}`));
+  for (const [k, label] of [["weighted_sum_damage", t("by damage")], ["weighted_sum_defence", t("by EHP")]]) {
+    if (f[k]?.length) L.push("", `${t("Weighted sum")} (${label}):`, ...f[k].map((x) => `  ${x.stat}  ${t("weight")} ${fmt(x.weight, 2)}`));
+  }
+  return L.join("\n");
+}
+function renderTradeFilter() {
+  const el = $("tradeFilter"); if (!el) return;
+  const f = S.tf;
+  if (!f) { el.innerHTML = ""; return; }
+  let h = `<div class="page-head" style="margin-top:22px"><h1>${t("Trade filter")}: ${esc(t(f.slot))}</h1>` +
+    `<span class="sub">${t("Values for your own search on the trade site. The tool does not search there.")}</span></div>`;
+  if (f.busy) { el.innerHTML = h + `<div class="busy-line"><span class="dot busy"></span>${t("Calculating in Path of Building…")}</div>`; return; }
+  if (f.error) { el.innerHTML = h + `<div class="panel err">${esc(f.error)}</div>`; return; }
+  const n = (v) => fmt(v, v % 1 ? 1 : 0);
+  const rows = (list) => `<table class="t">` + list.map((x) => `<tr><td><code>${esc(x.stat)}</code><div class="muted" style="font-size:12px">${esc(t(x.why))}</div></td><td class="v">≥ ${n(x.min)}</td></tr>`).join("") + `</table>`;
+  const r = f.requirements;
+  h += `<div class="grid"><section class="panel"><h2>${t("Search basics")}</h2><table class="t">` +
+    `<tr><td>${t("Item class")}</td><td class="v">${esc(f.item_class || "")}</td></tr>` +
+    `<tr><td>${t("Max. level requirement")}</td><td class="v">${r.max_level}</td></tr>` +
+    `<tr><td>${t("Max. requirements")}</td><td class="v">Str ${r.max_strength} · Dex ${r.max_dexterity} · Int ${r.max_intelligence}</td></tr></table>` +
+    (f.runes_on_worn_item?.length ? `<div class="note">${esc(t("Runes on the worn item come off with it and can be socketed again: {lines}", { lines: f.runes_on_worn_item.join("; ") }))}</div>` : "") +
+    `<div class="line" style="margin-top:10px"><button class="btn primary small" id="tfCopy">${t("Copy as text")}</button>` +
+    `<a class="btn small" href="https://www.pathofexile.com/trade2" target="_blank" rel="noopener noreferrer">${t("Open the trade site")}</a></div></section>` +
+    `<section class="panel"><h2>${t("Minimum values")}</h2>${f.minimum_values.length ? rows(f.minimum_values) : `<div class="empty">${t("No gap opens with this slot empty.")}</div>`}</section>` +
+    (f.keep_from_worn_item.length ? `<section class="panel"><h2>${t("Keep from the worn item")}</h2>${rows(f.keep_from_worn_item)}</section>` : "") +
+    [["weighted_sum_damage", t("by damage")], ["weighted_sum_defence", t("by EHP")]].map(([k, label]) => f[k]?.length ?
+      `<section class="panel"><h2>${t("Weighted sum")}<span class="sub">${label}</span></h2><table class="t">` +
+      f[k].map((x) => `<tr><td><code>${esc(x.stat)}</code><div class="muted" style="font-size:12px">${esc(t("best roll {roll}: {gain}", { roll: x.best_roll, gain: x.gain_at_best_roll }))}</div></td><td class="v">${fmt(x.weight, 2)}</td></tr>`).join("") +
+      `</table><div class="note">${t("Weight 1 is the most valuable modifier per point. Set the minimum of the sum yourself.")}` +
+      (k === "weighted_sum_defence" && f.left_out_of_weights?.length ? ` ${esc(t("Left out because the main skill already lacks mana: damage taken from mana."))}` : "") + `</div></section>` : "").join("") + `</div>`;
+  el.innerHTML = h;
+  $("tfCopy").onclick = async () => { try { await navigator.clipboard.writeText(tradeFilterText(f)); showNotice(t("Filter copied")); } catch {} };
 }
 function renderJewel(r, c) {
   const opts = c.options || [];
@@ -1333,7 +1387,7 @@ async function pickChar(name) {
   S.char = name; localStorage.setItem("char", name);
   $("charSub").textContent = "";
   const keepError = S.refreshing === false && S.error;  // an import error stays visible after the reload
-  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, slots: null, plan: null, quests: null, hist: null, heatData: null, error: keepError || null });
+  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, slots: null, tf: null, plan: null, quests: null, hist: null, heatData: null, error: keepError || null });
   tview = null;
   $("view-items").dataset.ready = "";
   renderView(); renderStatus(); loadChat();

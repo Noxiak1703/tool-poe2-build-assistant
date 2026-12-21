@@ -21,7 +21,8 @@ local function round(v) return math.floor((v or 0) * 10 + 0.5) / 10 end
 local RES = { "Fire", "Cold", "Lightning", "Chaos" }
 local function view(o)
 	local v = { life = round(o.Life), energyShield = round(o.EnergyShield), ehp = round(o.TotalEHP),
-		dps = round(C.dps(o)), resistances = {}, attributes = {} }
+		dps = round(C.dps(o)), spiritUnreserved = round(o.SpiritUnreserved),
+		manaShortPerSecond = round((o.ManaPerSecondCost or 0) - (o.ManaRegenRecovery or 0)), resistances = {}, attributes = {} }
 	for _, r in ipairs(RES) do
 		v.resistances[r] = { value = round(o[r .. "Resist"]), overcap = round(o[r .. "ResistOverCap"]),
 			missing = round(o["Missing" .. r .. "Resist"]) }
@@ -41,7 +42,18 @@ for _, slotName in ipairs(SLOTS) do
 		-- repItem = nil: the slot is calculated empty
 		local ok, o = pcall(calc, { repSlotName = slotName, mainSocketGroup = mainIdx })
 		if ok and o then
-			result.slots[#result.slots + 1] = { slot = slotName, item = C.itemSummary(item), without = view(o) }
+			-- The item's own lines (for trade filters: what a replacement should keep) and its item class
+			-- kind: implicit or explicit (what a replacement rolls), rune (socketed, comes with the sockets), enchant
+			local lines = {}
+			for listName, kind in pairs({ enchantModLines = "enchant", runeModLines = "rune", implicitModLines = "implicit",
+				explicitModLines = "explicit" }) do
+				for _, ml in ipairs(item[listName] or {}) do
+					local text = ml.range and itemLib.applyRange(ml.line, ml.range, ml.valueScalar) or ml.line  -- the rolled value
+					lines[#lines + 1] = { text = text, kind = kind }
+				end
+			end
+			result.slots[#result.slots + 1] = { slot = slotName, item = C.itemSummary(item), itemClass = item.base and item.base.type,
+				lines = lines, without = view(o) }
 		else
 			result.slots[#result.slots + 1] = { slot = slotName, item = C.itemSummary(item), error = tostring(o) }
 		end

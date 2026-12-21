@@ -89,6 +89,16 @@ class App:
             return []
         return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)) and NAME.match(n))
 
+    def probe_build(self) -> tuple[str, str] | None:
+        """A character's build for the updater's test calculations (the first one), or None."""
+        for name in self.names():
+            folder = os.path.join(self.cfg.characters_dir, name)
+            try:
+                return build_xml(folder), os.path.join(folder, "quests.json")
+            except ValueError:
+                continue
+        return None
+
     def forget_all(self) -> None:
         """After a Path of Building update every cached result is outdated."""
         with self.lock:
@@ -184,6 +194,9 @@ def make_handler(app: App):
                     return {**ov, "weak_spots": weak_spots(ov)} if "error" not in ov else ov
                 if what == "craft/bases":
                     return c.cached("craft/bases", lambda: pob.craft(c.cfg.pob_path, c.xml, "bases", config=tb.config))  # cached() locks
+                if what == "tradefilter":
+                    slot = q.get("slot") or ""
+                    return c.cached(f"tradefilter:{slot}", lambda: tb.trade_filter(slot))
                 if what == "slots":
                     r = c.cached("slots", lambda: pob.slot_needs(c.cfg.pob_path, c.xml, config=tb.config))
                     return {**r, "endgame": is_endgame(c.cached("overview", tb.overview))} if "error" not in r else r
@@ -400,6 +413,14 @@ class DualServer(ThreadingHTTPServer):
     Some embedded browsers (e.g. display widgets) only open https addresses.
     The first byte of a connection tells whether the browser starts a TLS handshake."""
     daemon_threads = True
+    # On Windows SO_REUSEADDR lets a second server bind the same port, and requests then reach either one
+    # (an old version keeps answering). Bind exclusively instead: a second start fails with a clear error.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, addr, handler, cert: str | None = None, key: str | None = None):
         super().__init__(addr, handler)
@@ -428,7 +449,11 @@ class DualServer(ThreadingHTTPServer):
 
 def serve(cfg, host: str = "127.0.0.1", port: int = 8766) -> None:
     app = App(cfg)
-    httpd = DualServer((host, port), make_handler(app), cfg.tls_cert, cfg.tls_key)
+    try:
+        httpd = DualServer((host, port), make_handler(app), cfg.tls_cert, cfg.tls_key)
+    except OSError:
+        sys.exit(f"Port {port} is already in use, probably by an assistant that is still running. "
+                 "Use restart.cmd, or stop the other program first.")
     updater.tool_status["current"] = updater.tool_version()  # the page reloads when this changes after an update
     if os.path.isfile(os.path.join(cfg.pob_path, ".version")):
         updater.status["current"] = updater.current_version(cfg.pob_path)
@@ -436,7 +461,7 @@ def serve(cfg, host: str = "127.0.0.1", port: int = 8766) -> None:
         # Game data comes from Path of Building, and the tool itself from GitHub: keep both current
         # (checks now and every few hours). restart.cmd only knows the standard port.
         updater.run_in_background(cfg.pob_path, on_update=app.forget_all, update_pob=cfg.update_pob,
-                                  update_tool=cfg.update_tool, can_restart=port == 8766)
+                                  update_tool=cfg.update_tool, can_restart=port == 8766, build=app.probe_build)
     shown = "127.0.0.1" if host in ("0.0.0.0", "") else host
     print(f"PoE2 build assistant: http://{shown}:{port}" + (f"  and  https://{shown}:{port}" if httpd.tls else "")
           + "  (Ctrl+C to stop)")

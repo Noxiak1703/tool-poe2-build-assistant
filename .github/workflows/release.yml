@@ -1,5 +1,6 @@
 # Builds the download for a release: push a tag like v0.7.0 and the zip is attached to a GitHub release.
-# The zip holds the repository as it is at the tag (no characters, no config, no installed parts);
+# The zip holds the repository as it is at the tag (no characters, no config, no installed parts) and
+# .tool-version with the commit;
 # setup.cmd in it installs Python, Path of Building, Ollama and the model on the user's PC.
 name: Release
 
@@ -21,10 +22,18 @@ jobs:
         run: |
           name="poe2-build-assistant-${GITHUB_REF_NAME}"
           git archive --format=zip --prefix="${name}/" -o "${name}.zip" "${GITHUB_REF_NAME}"
+          # The installed commit, so the tool's self-update knows which version it is (updater.py)
+          mkdir -p "${name}" && echo "${GITHUB_SHA}" > "${name}/.tool-version"
+          zip -q "${name}.zip" "${name}/.tool-version"
           echo "ZIP=${name}.zip" >> "$GITHUB_ENV"
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" "${ZIP}" --title "${GITHUB_REF_NAME}" \
-            --notes "Download the zip, unpack it, run setup.cmd once and then start.cmd. See README for details."
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            gh release create "${GITHUB_REF_NAME}" "${ZIP}" --title "${GITHUB_REF_NAME}" --notes-file "$notes"
+          else
+            gh release create "${GITHUB_REF_NAME}" "${ZIP}" --title "${GITHUB_REF_NAME}" \
+              --notes "Download the zip, unpack it, run setup.cmd once and then start.cmd. See README for details."
+          fi

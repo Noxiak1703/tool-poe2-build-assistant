@@ -48,7 +48,8 @@ class Updater(unittest.TestCase):
 
     def test_update_keeps_login_and_builds(self):
         with mock.patch.object(updater, "latest_version", return_value=("v2", self.url)), \
-                mock.patch.object(updater, "pob_window_open", return_value=False):
+                mock.patch.object(updater, "pob_window_open", return_value=False), \
+                mock.patch.object(updater, "probe", return_value={"ok": True}):
             st = updater.check_and_update(self.pob, log=lambda s: None)
         self.assertEqual(st["current"], "v2")
         self.assertEqual(self.read(".version"), "v2")
@@ -56,6 +57,16 @@ class Updater(unittest.TestCase):
         self.assertEqual(self.read("src", "Settings.xml"), "<login/>")
         self.assertEqual(self.read("src", "Builds", "mine.xml"), "<Build/>")
         self.assertEqual(sorted(os.listdir(self.tmp.name)), ["new.zip", "pob"])  # no leftovers
+
+    def test_new_version_that_fails_its_test_is_not_swapped_in(self):
+        with mock.patch.object(updater, "latest_version", return_value=("v2", self.url)), \
+                mock.patch.object(updater, "pob_window_open", return_value=False), \
+                mock.patch.object(updater, "probe", side_effect=RuntimeError("test calculation failed")):
+            st = updater.check_and_update(self.pob, log=lambda s: None)
+        self.assertIn("test calculation failed", st["message"])
+        self.assertEqual(self.read(".version"), "v1")
+        self.assertEqual(self.read("runtime", "lua51.dll"), "old")
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["new.zip", "pob"])
 
     def test_waits_while_pob_is_open(self):
         with mock.patch.object(updater, "latest_version", return_value=("v2", self.url)), \
@@ -116,6 +127,19 @@ class ToolUpdateGit(unittest.TestCase):
         with open(os.path.join(self.user, "a.txt")) as f:
             self.assertEqual(f.read(), "2")
 
+    def test_failed_test_undoes_the_update(self):
+        updater.tool_status["updated"] = None
+        before = _git(self.user, "rev-parse", "HEAD")
+
+        def broken(root):
+            raise RuntimeError("does not load")
+        st = updater.check_tool(self.user, log=lambda s: None, verify=broken)
+        self.assertIsNone(st["updated"])
+        self.assertIn("undone", st["message"])
+        self.assertEqual(_git(self.user, "rev-parse", "HEAD"), before)
+        with open(os.path.join(self.user, "a.txt")) as f:
+            self.assertEqual(f.read(), "1")
+
     def test_local_changes_block_the_update(self):
         updater.tool_status["updated"] = None
         _write(os.path.join(self.user, "a.txt"), "mine")
@@ -157,6 +181,30 @@ class ToolUpdateZip(unittest.TestCase):
             self.assertEqual(read("pob", ".version"), "v1")
             self.assertEqual(read(".tool-version").strip(), "abc123")
             self.assertEqual(sorted(os.listdir(root)), [".tool-version", "README.md", "characters", "config.toml", "pob", "src"])
+
+    def test_failed_test_restores_the_old_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            _write(os.path.join(root, "src", "poe2_assistant", "server.py"), "old")
+            _write(os.path.join(root, ".tool-version"), "v1")
+            src_zip = os.path.join(tempfile.gettempdir(), "tool-update-test2.zip")
+            with zipfile.ZipFile(src_zip, "w") as z:
+                z.writestr("tool-abc/src/poe2_assistant/server.py", "broken")
+                z.writestr("tool-abc/NEW.md", "new file")
+
+            def broken(r):
+                raise RuntimeError("does not load")
+            try:
+                with mock.patch.object(updater, "_get_json", return_value={"sha": "abc123"}), \
+                        mock.patch.object(updater, "_download", side_effect=lambda url, dest: shutil.copy(src_zip, dest)):
+                    updater.tool_status["updated"] = None
+                    st = updater.check_tool(root, log=lambda s: None, verify=broken)
+            finally:
+                os.remove(src_zip)
+            self.assertIn("undone", st["message"])
+            read = lambda *p: pathlib.Path(root, *p).read_text(encoding="utf-8")  # noqa: E731
+            self.assertEqual(read("src", "poe2_assistant", "server.py"), "old")
+            self.assertEqual(read(".tool-version"), "v1")
+            self.assertEqual(sorted(os.listdir(root)), [".tool-version", "src"])
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.6). Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
+> Status: version 0.7.0, the first release. Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
 
 ## Purpose
 
@@ -14,6 +14,7 @@ For players who want to make build decisions with real numbers without operating
 - Paste an item from the game → comparison with the equipped item (damage per skill, life, EHP, resistances, attributes) → recommendation
 - Use, craft or sell: a pasted item's modifiers are recognised with tier (and the best tier its item level allows), prefix or suffix, and free slots. The tool shows what the best modifier for each free slot would add, the weakest modifier to replace, and how many top-tier modifiers it has. It knows no prices: for selling it points to the trade site, where you search yourself.
 - What a replacement needs: for every equipped slot, the resistances and attributes the build would miss with that slot empty (the minimum a replacement must bring, e.g. for a trade search), and the life, EHP and damage the item carries
+- Trade filter per slot: item class, maximum level and attribute requirements, minimum resistances and attributes (as the trade site's pseudo stats), what to keep from the worn item (life, movement speed, …) and weights for two weighted sums (damage and defence) of the most valuable modifiers, to copy as text. The tool never searches the trade site: you search and buy yourself
 - Paste a jewel → tried in every jewel socket of the passive tree that is allocated or a few points away (path included)
 - Summarise the build and point out weaknesses. The overview lists mechanics of the build that PoB does not calculate (Ambush, Darkness, Stealth, Jagged Edge shards and others), so they are not missing from the number unnoticed
 - Realistic conditions: if the main skill crits so often that 4 seconds without a crit are rare (25 % or less), the tool switches PoB's "Have you Crit Recently?" on and says so, because bonuses for "no Critical Hit recently" would otherwise be counted as always active
@@ -117,12 +118,14 @@ folder that contains `runtime\` and `src\`, and start with `PYTHONPATH=src pytho
 
 ### Branches
 
-Every install updates itself from `main`, so `main` only gets finished, tested work. Development happens on `dev`; changes reach `main` through a pull request that the maintainer approves (`main` is protected and accepts nothing else).
+Every install updates itself from `main`, so `main` only gets finished, tested work. Development happens on `dev`; changes reach `main` through a pull request that the maintainer approves (`main` is protected and accepts nothing else). `.github/workflows/tests.yml` runs the tests on Windows and Linux for every push and pull request, and `main` only accepts a pull request whose tests passed.
+
+Updates are checked before they count: a new Path of Building must pass a test calculation (a new build and a character of the install) before it replaces the old one, and a new version of the tool must load and calculate with the installed PoB before it restarts; otherwise it is undone.
 
 ### Releases
 
-Pushing a tag such as `v0.7.0` runs `.github/workflows/release.yml`: the tests run, and a zip of the repository
-at that tag is attached to a new GitHub release.
+Tag a commit on `main` (e.g. `v0.7.0`) and push the tag: `.github/workflows/release.yml` runs the tests and attaches a zip of the
+repository at that tag to a new GitHub release, with the notes from `docs/releases/<tag>.md` if that file exists. The zip contains `.tool-version` with the commit, so the self-update knows the installed version.
 
 ## Usage
 

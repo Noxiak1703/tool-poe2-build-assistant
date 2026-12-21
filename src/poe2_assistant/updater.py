@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -104,7 +105,20 @@ def _unpack(zip_path: str, dest: str) -> str:
     return os.path.join(dest, dirs[0])
 
 
-def install(pob: str, version: str, url: str, log=print) -> None:
+def probe(pob: str, build: tuple[str, str] | None = None) -> dict:
+    """Test calculation with a PoB folder: a new build, and a character of this install if there is one
+    (build = (build XML, quests.json)). Raises if the tool cannot load or calculate with it."""
+    r = pob_calls.run(pob, "smoke.lua", timeout=180)
+    if not r.get("ok"):
+        raise RuntimeError(f"test calculation failed: {r}")
+    if build:
+        r = pob_calls.run(pob, "smoke.lua", os.path.abspath(build[0]), config=build[1], timeout=180)
+        if not r.get("ok"):
+            raise RuntimeError(f"test calculation with a character failed: {r}")
+    return r
+
+
+def install(pob: str, version: str, url: str, log=print, build: tuple[str, str] | None = None) -> None:
     pob = os.path.abspath(pob)
     parent = os.path.dirname(pob)
     # Work next to .\pob, on the same drive, so the final swap is two quick renames
@@ -125,6 +139,16 @@ def install(pob: str, version: str, url: str, log=print) -> None:
                 shutil.copy2(old, os.path.join(new, keep))
         with open(os.path.join(new, ".version"), "w", encoding="ascii") as f:
             f.write(version + "\n")
+        # Only a version that passes a test calculation is swapped in; a character's damage must not drop to 0
+        log("Testing the new version ...")
+        after = probe(new, build)
+        if build:
+            try:
+                before = pob_calls.run(pob, "smoke.lua", os.path.abspath(build[0]), config=build[1], timeout=180)
+            except Exception:  # the old version is broken itself: nothing to compare with
+                before = {}
+            if (before.get("dps") or 0) > 0 and not (after.get("dps") or 0) > 0:
+                raise RuntimeError("the new version calculates no damage for a character that has damage now")
         retired = pob + ".old"
         if os.path.exists(retired):
             shutil.rmtree(retired, ignore_errors=True)
@@ -141,7 +165,7 @@ def install(pob: str, version: str, url: str, log=print) -> None:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def check_and_update(pob: str, log=print) -> dict:
+def check_and_update(pob: str, log=print, build=None) -> dict:
     """Checks for a newer PoB and installs it. Never raises: the result is in status."""
     if not _lock.acquire(blocking=False):
         return status
@@ -165,7 +189,7 @@ def check_and_update(pob: str, log=print) -> dict:
             return status
         status.update(state="updating")
         try:
-            install(pob, latest, url, log)
+            install(pob, latest, url, log, build() if callable(build) else build)
         except Exception as e:
             status.update(state="idle", message=f"Update failed, {cur} stays in use: {e}")
             return status
@@ -206,7 +230,7 @@ def tool_version(root: str = TOOL_ROOT) -> str | None:
     return None
 
 
-def _update_git(root: str) -> tuple[bool, str]:
+def _update_git(root: str, verify=None) -> tuple[bool, str]:
     """(updated, message) for a git clone."""
     branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     if branch != TOOL_BRANCH:
@@ -220,14 +244,22 @@ def _update_git(root: str) -> tuple[bool, str]:
         return False, ""
     if _git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip():
         return False, "Not updated: the clone has local changes. Commit or discard them, or update by hand."
+    old = _git(root, "rev-parse", "HEAD").stdout.strip()
     with pob_calls.paused():  # no PoB call may read the Lua scripts while they change
         m = _git(root, "merge", "--ff-only", "--quiet", f"origin/{TOOL_BRANCH}")
     if m.returncode != 0:
         return False, "Not updated: local commits differ from GitHub (no fast-forward). Update by hand."
+    if verify:
+        try:
+            verify(root)
+        except Exception as e:
+            with pob_calls.paused():
+                _git(root, "reset", "--hard", "--quiet", old)  # the tree was clean before the merge
+            return False, f"The new version failed its test and was undone: {e}"
     return True, f"{behind} new change{'s' if behind != 1 else ''} from GitHub."
 
 
-def _update_zip(root: str, log) -> tuple[bool, str]:
+def _update_zip(root: str, log, verify=None) -> tuple[bool, str]:
     """(updated, message) for a folder from a zip download."""
     sha = _get_json(f"https://api.github.com/repos/{TOOL_REPO}/commits/{TOOL_BRANCH}")["sha"]
     tool_status["latest"] = sha
@@ -241,25 +273,57 @@ def _update_zip(root: str, log) -> tuple[bool, str]:
         new = _unpack(zip_path, work)
         if not os.path.isfile(os.path.join(new, "src", "poe2_assistant", "server.py")):
             raise RuntimeError("The download is not this tool.")
+        # Replaced files go to a backup inside the work folder, so a failed test can put them back
+        backup = os.path.join(work, "previous")
+        os.makedirs(backup)
+        moved, added = [], []
         with pob_calls.paused():
             for name in os.listdir(new):
                 if name in TOOL_KEEP:
                     continue
                 target = os.path.join(root, name)
-                if os.path.isdir(target):
-                    shutil.rmtree(target)
-                elif os.path.exists(target):
-                    os.remove(target)
+                if os.path.lexists(target):
+                    shutil.move(target, os.path.join(backup, name))
+                    moved.append(name)
                 shutil.move(os.path.join(new, name), target)
-            with open(os.path.join(root, ".tool-version"), "w", encoding="ascii") as f:
-                f.write(sha + "\n")
+                added.append(name)
+        if verify:
+            try:
+                verify(root)
+            except Exception as e:
+                with pob_calls.paused():
+                    for name in added:
+                        target = os.path.join(root, name)
+                        shutil.rmtree(target) if os.path.isdir(target) else os.remove(target)
+                    for name in moved:
+                        shutil.move(os.path.join(backup, name), os.path.join(root, name))
+                return False, f"The new version failed its test and was undone: {e}"
+        with open(os.path.join(root, ".tool-version"), "w", encoding="ascii") as f:
+            f.write(sha + "\n")
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return True, "Updated to the newest version from GitHub."
 
 
-def check_tool(root: str = TOOL_ROOT, log=print) -> dict:
-    """Checks GitHub for a newer version of the tool and installs it. Never raises."""
+def verify_tool(root: str, pob: str, build: tuple[str, str] | None = None) -> None:
+    """Test of a freshly updated tool before it restarts: its Python code loads, and its Lua scripts calculate
+    with the installed Path of Building. Raises on failure."""
+    src = os.path.join(root, "src")
+    r = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {src!r}); import poe2_assistant.server"],
+                       capture_output=True, text=True, timeout=120, creationflags=_NO_WINDOW)
+    if r.returncode != 0:
+        raise RuntimeError("the code does not load: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+    if os.path.isfile(os.path.join(src, "poe2_assistant", "lua", "smoke.lua")):
+        probe(pob, build)
+    elif build:  # a version from before smoke.lua: its build overview must still work
+        out = pob_calls.run(pob, "build_info.lua", os.path.abspath(build[0]), config=build[1], timeout=180)
+        if "error" in out:
+            raise RuntimeError(f"build overview failed: {out['error']}")
+
+
+def check_tool(root: str = TOOL_ROOT, log=print, verify=None) -> dict:
+    """Checks GitHub for a newer version of the tool and installs it. Never raises. verify(root) tests the
+    new version before it counts; if it raises, the update is undone."""
     if not _tool_lock.acquire(blocking=False):
         return tool_status
     try:
@@ -267,9 +331,9 @@ def check_tool(root: str = TOOL_ROOT, log=print) -> dict:
         tool_status.update(state="checking", current=before, message=None)
         try:
             if os.path.isdir(os.path.join(root, ".git")):
-                updated, msg = _update_git(root)
+                updated, msg = _update_git(root, verify)
             else:
-                updated, msg = _update_zip(root, log)
+                updated, msg = _update_zip(root, log, verify)
         except Exception as e:  # offline, no git, GitHub not reachable
             tool_status.update(state="idle", checked=time.time(), message=f"Update check failed: {e}")
             return tool_status
@@ -293,20 +357,22 @@ def restart(root: str = TOOL_ROOT) -> bool:
 
 
 def run_in_background(pob: str, on_update=None, log=print, update_pob=True, update_tool=True,
-                      can_restart=True) -> threading.Thread:
+                      can_restart=True, build=None) -> threading.Thread:
     """Checks now and then every CHECK_EVERY seconds. After a tool update the assistant restarts (if it runs on
-    its standard port; otherwise it says that a restart is needed); after a PoB update on_update is called."""
+    its standard port; otherwise it says that a restart is needed); after a PoB update on_update is called.
+    build() returns (build XML, quests.json) of a character for the test calculations, or None."""
     def loop():
         while True:
             if update_tool:
-                check_tool(log=log)
+                b = build() if callable(build) else build
+                check_tool(log=log, verify=lambda root: verify_tool(root, pob, b))
                 if tool_status.get("updated") and not tool_status.get("restarting"):
                     if can_restart and restart():
                         return
-                    tool_status["message"] = (tool_status.get("message") or "") + " Restart the assistant to use it."
+                    tool_status["restart_needed"] = True
             if update_pob:
                 before = status.get("current")
-                check_and_update(pob, log)
+                check_and_update(pob, log, build)
                 if on_update and status.get("updated") and status.get("current") != before:
                     on_update()
             time.sleep(CHECK_EVERY)
