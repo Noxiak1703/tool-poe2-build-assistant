@@ -115,6 +115,10 @@ Manual setup: copy `config.example.toml` to `config.toml`, point `[pob] path` to
 folder that contains `runtime\` and `src\`, and start with `PYTHONPATH=src python -m poe2_assistant --serve`
 (Python 3.11 or newer, no extra packages).
 
+### Branches
+
+Every install updates itself from `main`, so `main` only gets finished, tested work. Development happens on `dev`; changes reach `main` through a pull request that the maintainer approves (`main` is protected and accepts nothing else).
+
 ### Releases
 
 Pushing a tag such as `v0.7.0` runs `.github/workflows/release.yml`: the tests run, and a zip of the repository

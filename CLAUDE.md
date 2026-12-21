@@ -93,6 +93,8 @@ Tool names: `build_overview`, `find_weak_spots`, `compare_item`, `slot_minimums`
 
 ## Working on the code
 
+- **Branches:** work, commit and push on `dev` (or a branch from it). Never push to `main`: every install updates itself from `main`. Changes go to `main` only through a pull request, and only after the maintainer has said yes. GitHub enforces this.
+
 - Python 3.11+, standard library only, no new dependencies. Lua scripts in `src/poe2_assistant/lua/` run inside PoB without a window. `common.lua` holds shared code such as quests and conditions.
 - Whatever can be calculated is calculated in Lua or Python. The language model only phrases the answer. New facts for the model go into the condensed tool results in `tools.py` and, if needed, a rule in `agent.py`.
 - The browser UI is plain HTML, CSS and JavaScript in `src/poe2_assistant/web/` (no build step). Every visible text goes through `t()`, and its German translation goes into `i18n.js`.
