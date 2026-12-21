@@ -1,5 +1,7 @@
 # Personal settings and character data stay local
 config.toml
+.api-key.dpapi
+.poe-token.dpapi
 characters/
 
 # Keys, tokens, logs
@@ -20,6 +22,7 @@ pob/
 
 # Written by the updater
 .tool-version
+.tree-cache/
 pob.old/
 .pob-update-*/
 .tool-update-*/

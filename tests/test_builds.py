@@ -27,7 +27,7 @@ class Builds(unittest.TestCase):
             f.write(BUILD)
         with open(os.path.join(root, "pob", "src", "Builds", "notes.xml"), "w") as f:
             f.write("<notes/>")  # not a build
-        self.cfg = Config(pob_path=os.path.join(root, "pob"), ollama_url="", model="",
+        self.cfg = Config(pob_path=os.path.join(root, "pob"), opencode_url="", model="",
                           characters_dir=os.path.join(root, "chars"), language="English")
         # Keep the real Documents folder out of the test
         self.patch = mock.patch.object(builds, "_documents", return_value=[])

@@ -24,12 +24,12 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import builds, history, pob
+from . import builds, config as app_config, ddsconv, history, inventory, poe_login, pob, secrets
 from .__main__ import build_xml, character_settings, read_notes
 from . import importer, poe_api, updater
-from .agent import Assistant, from_trade_site
-from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives, appraisal_summary,
-                    is_endgame, weak_spots)
+from .agent import Assistant, extract_items, from_trade_site
+from .tools import (Toolbox, condense_comparison, condense_overview, condense_passive_node, condense_passives, condense_respec,
+                    appraisal_summary, is_endgame, weak_spots)
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 NAME = re.compile(r"^[\w\- ]{1,64}$")
@@ -51,8 +51,9 @@ class Character:
         self.xml = build_xml(self.folder)
         self.mtime = os.path.getmtime(self.xml)
         self.toolbox = Toolbox(self.cfg.pob_path, self.xml, self.folder)
-        self.assistant = Assistant(self.cfg.ollama_url, self.cfg.model, self.toolbox, read_notes(self.folder),
-                                   language=self.cfg.language, log=self._log, on_text=self._partial)
+        self.assistant = Assistant(self.cfg.opencode_url, self.cfg.model, self.toolbox, read_notes(self.folder),
+                                   language=self.cfg.language, log=self._log, on_text=self._partial,
+                                   api_key=self.cfg.api_key)
         self.chat_partial = ""
         self.cache = {}
         self.chat_log: list[str] = []
@@ -161,6 +162,47 @@ def make_handler(app: App):
                     else:
                         name = builds.add_character(app.cfg, str(body.get("name") or ""), str(body.get("build") or ""))
                     return self._json({"created": name, "characters": app.names()})
+                if path == "/api/characters/delete" and method == "POST":
+                    # Deletes the character's whole local folder (build, notes, plan, quests): this PC only
+                    if self.client_address[0] not in LOOPBACK:
+                        return self._json({"error": "Characters can only be deleted from this PC."}, 403)
+                    name = str(self._body().get("name") or "")
+                    if name not in app.names():
+                        raise LookupError(f"Character '{name}' not found.")
+                    shutil.rmtree(os.path.join(app.cfg.characters_dir, name))
+                    with app.lock:
+                        app.chars.pop(name, None)
+                    return self._json({"characters": app.names()})
+                if path == "/api/settings" and method == "GET":
+                    return self._json(settings_payload(app.cfg))
+                if path == "/api/settings" and method == "POST":
+                    # The key is a secret and this server has no login: only this PC may change it
+                    if self.client_address[0] not in LOOPBACK:
+                        return self._json({"error": "Settings can only be changed from this PC."}, 403)
+                    return self._json(save_settings(app, self._body()))
+                if path == "/api/models" and method == "GET":
+                    return self._json({"models": list_models(app.cfg)})
+                if path == "/api/settings/test-connection" and method == "POST":
+                    # Live check with the typed (or saved) key; the typed key is NOT saved by testing
+                    if self.client_address[0] not in LOOPBACK:
+                        return self._json({"error": "Settings can only be changed from this PC."}, 403)
+                    body = self._body()
+                    key = str(body.get("apiKey") or "").strip() or app.cfg.api_key
+                    return self._json(test_opencode_connection(app.cfg, key, str(body.get("model") or "").strip()))
+                if path == "/api/poe-login/status" and method == "GET":
+                    return self._json(poe_login.status(app.cfg.pob_path))
+                if path in ("/api/poe-login/start", "/api/poe-login/disconnect") and method == "POST":
+                    # Starting/removing a login changes stored credentials: only from this PC
+                    if self.client_address[0] not in LOOPBACK:
+                        return self._json({"error": "The PoE login can only be changed from this PC."}, 403)
+                    if path.endswith("/disconnect"):
+                        poe_login.disconnect()
+                        return self._json(poe_login.status(app.cfg.pob_path))
+                    try:
+                        url = poe_login.begin()
+                    except poe_api.ImportFailed as e:
+                        raise ValueError(str(e)) from None
+                    return self._json({"url": url, **poe_login.status(app.cfg.pob_path)})
                 if path == "/api/builds":
                     linked = {}
                     for n in app.names():
@@ -172,7 +214,7 @@ def make_handler(app: App):
                     for b in found:
                         b["character"] = linked.get(b["path"].lower())
                     return self._json({"dirs": builds.build_dirs(app.cfg), "builds": found})
-                m = re.fullmatch(r"/api/c/([^/]+)/([\w/]+)", path)
+                m = re.fullmatch(r"/api/c/([^/]+)/([\w/-]+)", path)
                 if not m:
                     return self._json({"error": "Not found."}, 404)
                 c = app.char(m.group(1))
@@ -222,6 +264,8 @@ def make_handler(app: App):
                         # Negative mana balance: also show supports that help it (Spirit, leech, regeneration)
                         r = {**r, "manaFixes": c.cached("mana", lambda: pob.mana_supports(c.cfg.pob_path, c.xml, config=tb.config))}
                     return r
+                if what == "skill-candidates":
+                    return c.cached("skill-candidates", lambda: pob.gem_candidates(c.cfg.pob_path, c.xml, 8, config=tb.config))
                 if what == "plan":
                     return json.loads(tb.run("show_plan", {}))
                 if what == "history":
@@ -229,8 +273,35 @@ def make_handler(app: App):
                 if what == "power":
                     pts = min(max(int(q.get("max_points") or 4), 1), 8)
                     return c.cached(f"power{pts}", lambda: pob.passive_power(c.cfg.pob_path, c.xml, pts, config=tb.config))
+                if what == "respec":
+                    # Whole-tree plan: weakest allocated branches out, best targets in (DPS and EHP 1:1).
+                    # Cached like the other PoB results; a build change rebuilds the character and its cache.
+                    return c.cached("respec", lambda: json.loads(tb.run("passive_respec", {})))
+                if what == "fulltree":
+                    # The whole tree for this class built from scratch (same point budget, or ?level=100
+                    # for the whole endgame tree): peel every calculated branch, then greedily re-allocate.
+                    lvl = int(q.get("level") or 0)
+                    return c.cached(f"fulltree:{lvl}", lambda: condense_respec_full(c, lvl))
+                if what == "nextpoints":
+                    # Where the next n level-up points should go, in walking order (no pruning).
+                    n = min(max(int(q.get("n") or 4), 1), 12)
+                    return c.cached(f"nextpoints:{n}", lambda: condense_respec(
+                        pob.passive_respec(c.cfg.pob_path, c.xml, 12, config=c.toolbox.config, next_points=n)))
                 if what == "quests":
                     return c.cached("quests", lambda: pob.quests(c.cfg.pob_path, c.xml, config=tb.config))
+                if what == "inventory":
+                    # Stage 0 of the inventory scanner: what does the API response carry besides the
+                    # equipped items? Fetches the character fresh (same login as the import).
+                    settings = character_settings(c.folder)
+                    name = str(settings.get("poe_character") or "").strip()
+                    if not name:
+                        raise ValueError("This character was added from a build file, not imported from the game, "
+                                         "so there is no API data to check. Import it by its in-game name first.")
+                    try:
+                        body = poe_api.fetch_character(c.cfg.pob_path, name, str(settings.get("realm") or "poe2"))
+                    except poe_api.ImportFailed as e:
+                        raise ValueError(str(e)) from None
+                    return inventory.summarize(body)
                 if what == "chat":
                     return {"messages": [m for m in c.assistant.messages if m["role"] in ("user", "assistant") and m.get("content")]}
                 if what == "chat/status":  # progress while an answer is being worked out
@@ -256,6 +327,19 @@ def make_handler(app: App):
                             app = pob.appraise(c.cfg.pob_path, c.xml, text, out["options"][0]["slot"], config=tb.config)
                         out["appraisal"] = appraisal_summary(app, out)
                     return out
+                if what == "compare-many":
+                    # Many pasted items at once (hover each in game, Ctrl+C, paste them in one text):
+                    # every item is tried against the worn gear, the result is one ranking per slot.
+                    text = str(body.get("text") or "").strip()
+                    if not text:
+                        raise ValueError("Paste at least one item text first.")
+                    _, items = extract_items(text)
+                    if not items:
+                        items = [from_trade_site(text) or text]
+                    if len(items) > 60:
+                        raise ValueError(f"That is {len(items)} items. Please paste at most 60 at a time.")
+                    with c.lock:
+                        return tb.compare_many(items, str(body.get("slot") or "auto"))
                 if what in ("craft/mods", "craft/evaluate"):
                     args = {k: body.get(k) for k in ("base", "ilvl", "slot", "mods", "roll", "rank", "sockets", "runes")}
                     if what == "craft/mods":
@@ -281,7 +365,7 @@ def make_handler(app: App):
                         t = time.time()
                         answer = c.assistant.ask(msg)
                         return {"answer": answer, "steps": c.chat_log, "seconds": round(time.time() - t, 1)}
-                    except RuntimeError as e:  # Ollama not reachable
+                    except RuntimeError as e:  # OpenCode Go not reachable or no key
                         raise ValueError(str(e)) from None
                     finally:
                         c.chat_lock.release()
@@ -307,9 +391,13 @@ def make_handler(app: App):
             self._send(200, body, ctype)
 
         def _tree_image(self, path: str):
-            # Tree graphics from PoB's TreeData (only .webp/.png, only file names)
+            # Tree graphics from PoB's TreeData (only .webp/.png, only file names). Current PoB ships
+            # .dds.zst atlases: a .png request for one is converted on the server (ddsconv) and
+            # served from the local .tree-cache folder next to the PoB folder.
             m = re.fullmatch(r"/treeimg/(\w+)/([\w\-]+\.(webp|png))", path)
             f = m and os.path.join(app.cfg.pob_path, "src", "TreeData", m.group(1), m.group(2))
+            if m and not os.path.isfile(f) and m.group(2).endswith(".png"):
+                f = _converted_atlas(app, m.group(1), m.group(2))
             if not f or not os.path.isfile(f):
                 return self._send(404, b"not found", "text/plain")
             with open(f, "rb") as fh:
@@ -325,6 +413,149 @@ def make_handler(app: App):
 
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+_convert_lock = threading.Lock()
+
+
+def _sprite_spec(app: "App", version: str, png_name: str) -> dict | None:
+    """Conversion spec (source atlas, used slices, grid) for a tree PNG, from a loaded character's
+    cached tree data (tree.lua's spriteFiles). None when no character has loaded its tree yet."""
+    with app.lock:
+        chars = list(app.chars.values())
+    for c in chars:
+        tree = c.cache.get("tree") or {}
+        spec = (tree.get("spriteFiles") or {}).get(png_name)
+        if spec:
+            return spec
+    return None
+
+
+def _converted_atlas(app: "App", version: str, png_name: str) -> str | None:
+    """Path to the PNG converted from PoB's .dds.zst atlas, converting and caching it on first use.
+    Returns None when the atlas or conversion is unavailable (e.g. a BC7 atlas): the canvas then
+    falls back to drawing the node frame itself."""
+    pob_dir = os.path.join(app.cfg.pob_path, "src", "TreeData", version)
+    src = os.path.join(pob_dir, png_name[:-4] + ".dds.zst")
+    if not os.path.isfile(src):
+        return None
+    cache_dir = os.path.join(os.path.dirname(os.path.abspath(app.cfg.pob_path)), ".tree-cache", version)
+    dst = os.path.join(cache_dir, png_name)
+    if os.path.isfile(dst):
+        return dst
+    spec = _sprite_spec(app, version, png_name) or {}
+    with _convert_lock:
+        if os.path.isfile(dst):
+            return dst
+        try:
+            ddsconv.convert(src, dst, dll_path=os.path.join(app.cfg.pob_path, "runtime", "zstd.dll"),
+                            slices=spec.get("slices"), cols=spec.get("cols"))
+        except Exception:
+            traceback.print_exc()
+            return None
+    return dst if os.path.isfile(dst) else None
+
+
+MODEL_NAME = re.compile(r"^[\w.\-]{1,80}$")
+
+
+def settings_payload(cfg) -> dict:
+    """Settings for the Settings view. Never the key itself, only whether one is saved and its last 4 characters."""
+    return {"model": cfg.model, "hasApiKey": bool(cfg.api_key),
+            "apiKeyHint": ("…" + cfg.api_key[-4:]) if cfg.api_key else None,
+            "keyFromEnv": "OPENCODE_API_KEY" in os.environ}
+
+
+def save_settings(app: "App", body: dict) -> dict:
+    """Applies Settings from the browser: a new API key (stored encrypted, secrets.py), a cleared key,
+    and/or the model (written back to config.toml). Cached characters are rebuilt so the chat picks
+    the new key/model up at once; that also starts a fresh conversation."""
+    cfg = app.cfg
+    if body.get("clearApiKey"):
+        secrets.clear_api_key(cfg.api_key_path)
+        cfg.api_key = ""
+    key = str(body.get("apiKey") or "").strip()
+    if key:
+        if cfg.api_key_path:
+            secrets.save_api_key(cfg.api_key_path, key)  # DPAPI errors surface as a 400 for the user
+        cfg.api_key = key
+    model = str(body.get("model") or "").strip()
+    if model:
+        if not MODEL_NAME.match(model):
+            raise ValueError("Unknown model name.")
+        cfg.model = model
+        if cfg.config_path:
+            app_config.save_model(cfg.config_path, model)
+    app.forget_all()
+    return settings_payload(cfg)
+
+
+def _models_base(cfg) -> str:
+    base = cfg.opencode_url
+    return base[: -len("/openai/v1")] if base.endswith("/openai/v1") else base
+
+
+def _http_error_code(e: Exception) -> str:
+    """Maps a failed OpenCode request to a short code the UI translates."""
+    if isinstance(e, urllib.error.HTTPError):
+        return {401: "invalid_key", 403: "no_subscription"}.get(e.code, f"http_{e.code}")
+    return "network"
+
+
+def _fetch_tool_models(cfg, api_key: str) -> list:
+    """Tool-capable chat models from OpenCode Go, fetched with the given key when there is one
+    (with a key the list is what that key's plan actually covers). Raises ValueError(code)."""
+    headers = {"User-Agent": "poe2-build-assistant"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(_models_base(cfg) + "/v1/models", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read()).get("data") or []
+    except Exception as e:
+        raise ValueError(_http_error_code(e)) from None
+    return [{"id": m["id"], "name": m.get("name") or m["id"]} for m in data
+            if m.get("type") == "chat" and ((m.get("capabilities") or {}).get("tools") or {}).get("supported")]
+
+
+def list_models(cfg, api_key: str = "") -> list:
+    """Tool-capable models for the Settings list. Empty on failure: typed model ids still work."""
+    try:
+        return _fetch_tool_models(cfg, api_key or getattr(cfg, "api_key", ""))
+    except Exception:
+        return []
+
+
+def test_opencode_connection(cfg, api_key: str, model: str = "") -> dict:
+    """Live check with a key: the model list with that key, then a one-word chat ping to the chosen
+    model. Returns {ok, latencyMs, modelsCount, models, model}; raises ValueError(short code)."""
+    if not api_key:
+        raise ValueError("no_key")
+    t0 = time.time()
+    models = _fetch_tool_models(cfg, api_key)
+    ids = [m["id"] for m in models]
+    chosen = model if model in ids else (ids[0] if ids else (model or cfg.model))
+    body = {"model": chosen, "messages": [{"role": "user", "content": "ping"}], "stream": False, "max_tokens": 1}
+    req = urllib.request.Request(cfg.opencode_url + "/chat/completions", data=json.dumps(body).encode(), headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {api_key}",
+        "User-Agent": "poe2-build-assistant/0.7.1", "x-opencode-session": _uuid4()})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            r.read()
+    except Exception as e:
+        raise ValueError(_http_error_code(e)) from None
+    return {"ok": True, "latencyMs": int((time.time() - t0) * 1000), "modelsCount": len(models),
+            "models": models, "model": chosen}
+
+
+def _uuid4() -> str:
+    import uuid
+    return str(uuid.uuid4())
+
+
+def condense_respec_full(c: "Character", level: int = 0) -> dict:
+    """Full-tree plan for the Tree view: passive_respec with full=True, condensed for the UI.
+    level>0 budgets that target character level instead of the current one (the whole endgame tree)."""
+    r = pob.passive_respec(c.cfg.pob_path, c.xml, 12, config=c.toolbox.config, full=True, target_level=level)
+    return condense_respec(r)
 
 
 def save_quests(c: "Character", values: dict) -> dict:

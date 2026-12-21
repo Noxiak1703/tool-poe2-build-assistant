@@ -637,11 +637,14 @@ def condense_respec(r: dict) -> dict:
                                    + (" (takes damage from mana first; with the mana balance below zero the EHP gain is "
                                       "not reliable, so it is left out of the respec)" if t.get("unreliableWithManaShortage") else "")
                                    for t in r.get("bestTargets") or []],
-        "respec_suggestion": {k: ([{"name": a["name"], "points": a["points"],
+        "respec_suggestion": {k: ([{"name": a["name"], "points": a["points"], "id": a.get("id"), "ids": a.get("ids") or [],
                                     **({"conditions": _conditions(a)} if a.get("conditions") else {})} for a in v]
-                                  if k == "add" else v)
+                                  if k == "add" else
+                                  ([{"name": a["name"], "points": a.get("points"), "ids": a.get("ids") or []}
+                                    if isinstance(a, dict) else a for a in v] if k == "remove" else v))
                               for k, v in (r.get("respec") or {}).items() if k != "tried"},
         "mana_balance_per_second": r.get("manaBalance"),
+        "free_points": r.get("freePoints"),
         "note": "Nodes in not_calculated_by_pob show 0 % because PoB does not model their mechanic (Ambush, Darkness, "
                 "Stealth, Shades, Jagged Edge shards, High Alert, Impale). They are often the core of a build: never recommend "
                 "removing them for being worthless. Values already assume 'Crit Recently' where the build crits often "
@@ -685,6 +688,88 @@ def condense_craft(mods: dict, r: dict) -> dict:
         "note": "Each modifier's gain is measured alone on an otherwise empty item of this base, with the highest roll. "
                 "Max. 3 prefixes and 3 suffixes. PoB has no roll chances: say what to aim for, not how likely it is.",
     }
+
+
+SLOT_ORDER = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"]
+
+
+def _res_worsened(o: dict) -> dict:
+    """Resistances this swap makes worse than the worn item: {element: {before, after}}.
+    Absolute below-max values alone are not penalised: at low level most resistances are below
+    max already before the swap, and every candidate would be punished equally."""
+    out = {}
+    for k, v in (o.get("resistances") or {}).items():
+        if v.get("before") is not None and v.get("after") is not None and v["after"] < v["before"]:
+            out[k] = {"before": v["before"], "after": v["after"]}
+    return out
+
+
+def _bulk_score(o: dict) -> float:
+    """Ranking score for one trial swap in a bulk comparison: damage and EHP gains, penalised for
+    resistances the swap makes worse. An item whose attribute requirements are not met cannot be
+    equipped at all and sorts last."""
+    worsened = _res_worsened(o)
+    score = (o.get("main_skill_damage_percent") or 0) + 0.5 * (o.get("ehp_percent") or 0)
+    score -= 25 * len(worsened)
+    score -= 0.5 * sum(v["before"] - v["after"] for v in worsened.values())
+    if not o.get("all_attribute_requirements_met", True):
+        score -= 1000
+    return round(score, 1)
+
+
+def condense_many(comparisons: list[dict], duplicates_skipped: int = 0) -> dict:
+    """Many single-item comparisons (from condense_comparison) as one ranking.
+
+    Every option of every item is a candidate row, grouped by slot (SLOT_ORDER first). Within a
+    slot rows sort by _bulk_score. ``bestInSlot`` marks the best equippable candidate per slot;
+    ``verdict`` is equip (a clear gain, nothing breaks), equip_breaks_res (best in slot but some
+    resistance drops below max, so something else must make it up), keep_current (no clear gain)
+    or cannot_equip (attribute requirements not met). Jewels and unreadable items are listed apart.
+    """
+    rows, errors, jewels = [], [], []
+    for nr, c in enumerate(comparisons, 1):
+        if "error" in c:
+            errors.append({"nr": nr, "error": c["error"]})
+            continue
+        item = c.get("item") or {}
+        name = item.get("name") or item.get("base") or f"Item {nr}"
+        if c.get("kind") == "jewel":
+            lines = c.get("sockets_best_first") or []
+            jewels.append({"nr": nr, "item": name, "base": item.get("base"), "best": lines[0] if lines else None,
+                           "sockets": lines})
+            continue
+        for o in c.get("options") or []:
+            if "error" in o:
+                errors.append({"nr": nr, "error": f"{o.get('slot')}: {o['error']}"})
+                continue
+            attrs_ok = bool(o.get("all_attribute_requirements_met", True))
+            res_below = o.get("resistances_below_max_after") or []
+            worsened = _res_worsened(o)
+            score = _bulk_score(o)
+            verdict = ("cannot_equip" if not attrs_ok else
+                       "equip_breaks_res" if worsened and (o.get("main_skill_damage_percent") or 0) > 1 else
+                       "equip" if score > 1 else "keep_current")
+            life = (o.get("other_stats_changed") or {}).get("Life") or {}
+            rows.append({
+                "nr": nr, "item": name, "base": item.get("base"), "rarity": item.get("rarity"),
+                "slot": o.get("slot"), "replaces": (o.get("replaces") or {}).get("name") if isinstance(o.get("replaces"), dict) else o.get("replaces"),
+                "damagePercent": o.get("main_skill_damage_percent"), "ehpPercent": o.get("ehp_percent"),
+                "lifeDiff": life.get("diff"), "resBelow": res_below, "resWorsened": worsened,
+                "resMissing": o.get("resistances_missing_after") or {},
+                "attrsMet": attrs_ok, "missingAttributes": o.get("missing_attributes") or {},
+                "skillsLost": o.get("skills_lost") or [], "score": score, "verdict": verdict,
+                "bestInSlot": False,
+            })
+    rows.sort(key=lambda r: (SLOT_ORDER.index(r["slot"]) if r["slot"] in SLOT_ORDER else len(SLOT_ORDER),
+                             str(r["slot"]), -r["score"]))
+    seen_slots = set()
+    for r in rows:  # best equippable candidate per slot, only when it would actually replace the worn item
+        if r["attrsMet"] and r["verdict"] in ("equip", "equip_breaks_res") and r["slot"] not in seen_slots:
+            r["bestInSlot"] = True
+            seen_slots.add(r["slot"])
+    return {"rows": rows, "errors": errors, "jewels": jewels, "count": len(comparisons),
+            "duplicatesSkipped": duplicates_skipped,
+            "main_skill": next((c.get("main_skill") for c in comparisons if c.get("main_skill")), None)}
 
 
 def best_only(out: dict) -> dict:
@@ -1112,6 +1197,23 @@ class Toolbox:
         self.items.append(text)
         return len(self.items)
 
+    def compare_many(self, texts: list[str], slot: str = "auto") -> dict:
+        """Compares many pasted items against the worn gear at once (the bulk version of compare_item).
+
+        Identical texts are skipped, every other item is tried in PoB once. No appraisal per item
+        (that would double the PoB calls); the ranking in condense_many carries the verdicts."""
+        seen, unique = set(), []
+        for t in texts:
+            key = t.strip()
+            if key and key not in seen:
+                seen.add(key)
+                unique.append(t)
+        comparisons = []
+        for t in unique:
+            c = condense_comparison(pob.compare_item(self.pob_path, self.build_xml, t, slot, config=self.config))
+            comparisons.append(c if c.get("kind") == "jewel" else self._with_chaos(c))
+        return condense_many(comparisons, duplicates_skipped=len(texts) - len(unique))
+
     def trade_filter(self, slot: str) -> dict:
         if not slot or slot == "auto":
             return {"error": "Name a gear slot, e.g. 'Boots' or 'Ring 2'."}
@@ -1303,7 +1405,8 @@ class Toolbox:
                 r = pob.passive_respec(self.pob_path, self.build_xml, int(args.get("max_points") or 7),
                                        enemy="boss" if args.get("enemy") == "boss" else "map",
                                        dps_weight=float(args.get("dps_weight") or 1), ehp_weight=float(args.get("ehp_weight") or 1),
-                                       allow_ehp_loss=bool(args.get("allow_ehp_loss")), config=self.config)
+                                       allow_ehp_loss=bool(args.get("allow_ehp_loss")), config=self.config,
+                                       full=bool(args.get("full")), next_points=int(args.get("next_points") or 0))
                 return json.dumps(condense_respec(r), ensure_ascii=False)
             if name == "stat_value":
                 r = pob.stat_value(self.pob_path, self.build_xml, [str(x) for x in args.get("lines") or []], config=self.config)

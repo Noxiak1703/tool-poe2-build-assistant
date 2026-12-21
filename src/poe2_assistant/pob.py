@@ -111,11 +111,16 @@ def passive_power(pob_path: str, build_xml: str, max_points: int = 4, config: st
 
 
 def passive_respec(pob_path: str, build_xml: str, max_points: int = 7, enemy: str = "map", dps_weight: float = 1,
-                   ehp_weight: float = 1, allow_ehp_loss: bool = False, config: str | None = None) -> dict:
+                   ehp_weight: float = 1, allow_ehp_loss: bool = False, config: str | None = None,
+                   full: bool = False, target_level: int = 0, next_points: int = 0) -> dict:
     """Value of every allocated passive, best targets per point and a connected respec.
-    enemy "map" rates against normal enemies, "boss" against the build's own enemy settings."""
+    enemy "map" rates against normal enemies, "boss" against the build's own enemy settings.
+    full=True builds the best tree for the available points from scratch instead;
+    target_level>0 (full only) budgets that many character levels instead of the current one;
+    next_points>0 spends exactly that many points from the current tree (no pruning)."""
     return run(pob_path, "passives.lua", os.path.abspath(build_xml), "respec", str(max_points), enemy,
-               str(dps_weight), str(ehp_weight), "1" if allow_ehp_loss else "0", timeout=600, config=config)
+               str(dps_weight), str(ehp_weight), "1" if allow_ehp_loss else "0", "1" if full else "0",
+               str(target_level or 0), str(next_points or 0), timeout=900, config=config)
 
 
 def passive_node(pob_path: str, build_xml: str, name: str, config: str | None = None) -> dict:
@@ -136,6 +141,11 @@ def supports_without_damage(pob_path: str, build_xml: str, config: str | None = 
 def mana_supports(pob_path: str, build_xml: str, config: str | None = None) -> dict:
     """Supports that improve the main skill's mana balance when added to any skill (Spirit, leech, regeneration)."""
     return run(pob_path, "gems.lua", os.path.abspath(build_xml), "", "0", "", "mana", timeout=600, config=config)
+
+
+def gem_candidates(pob_path: str, build_xml: str, top: int = 8, config: str | None = None) -> dict:
+    """Active skills not in the build, tried as new socket groups and ranked by damage (no supports)."""
+    return run(pob_path, "gems.lua", os.path.abspath(build_xml), "", str(top), "", "candidates", timeout=600, config=config)
 
 
 def slot_needs(pob_path: str, build_xml: str, slot: str = "", config: str | None = None) -> dict:

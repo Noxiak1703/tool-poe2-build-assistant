@@ -157,6 +157,183 @@ if mode == "mana" then
 		leechWhileHitting = r1(base.leech), balance = r1(base.regen - base.cost), options = res })
 	return
 end
+if mode == "candidates" then
+	-- Skills the player does not have yet: each candidate active gem is tried as a new socket group
+	-- (at the highest level the character level allows, without supports) and ranked by its damage
+	-- against the main skill. Weapon-incompatible skills measure 0 DPS in PoB and drop out.
+	local calc0 = build.calcsTab:GetMiscCalculator()
+	local mainIdx, mainName = C.mainDamageGroup(calc0)
+	local function rnd(v) return math.floor(v * 10 + 0.5) / 10 end
+	local function measureMain()
+		build.mainSocketGroup = mainIdx
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local o = build.calcsTab.mainOutput
+		return { dps = C.dps(o), mana = o.ManaPerSecondCost or 0, Str = o.Str or 0, Dex = o.Dex or 0, Int = o.Int or 0 }
+	end
+	local baseM = measureMain()
+	-- Only candidates in the main skill's own category (attack builds get attack skills, spell builds
+	-- spells) whose main attribute is the character's strongest: a beginner's ranking full of
+	-- unusable spells (or corpseless Detonate Dead at 150x the main skill) helps nobody.
+	local mainTags = {}
+	for _, gem in ipairs((build.skillsTab.socketGroupList[mainIdx] or {}).gemList or {}) do
+		local ge = gem.gemData and gem.gemData.grantedEffect
+		if ge and not ge.support and gem.gemData.tags then mainTags = gem.gemData.tags break end
+	end
+	local bestAttr = baseM.Dex >= baseM.Str and baseM.Dex >= baseM.Int and "dexterity"
+		or baseM.Str >= baseM.Int and "strength" or "intelligence"
+	local function categoryOk(gemData)
+		local tags = gemData.tags or {}
+		if mainTags.attack and not tags.attack then return false end
+		if mainTags.spell and not tags.spell then return false end
+		local attrs = { strength = tags.strength, dexterity = tags.dexterity, intelligence = tags.intelligence }
+		local present = 0
+		for k, v in pairs(attrs) do if v then present = present + 1 end end
+		if present == 1 and not attrs[bestAttr] then return false end
+		return true
+	end
+	local charLevel = build.characterLevel or 1
+	local inBuild = {}
+	for _, g in ipairs(build.skillsTab.socketGroupList or {}) do
+		for _, gem in ipairs(g.gemList or {}) do
+			if gem.gemData then inBuild[gem.gemData.name] = true end
+		end
+	end
+	local weaponTokens = {}
+	for _, slotName in ipairs({ "Weapon 1", "Weapon 2" }) do
+		local it = C.equipped(slotName)
+		if it then
+			if it.baseName then weaponTokens[#weaponTokens + 1] = it.baseName end
+			if it.type then weaponTokens[#weaponTokens + 1] = it.type end
+			if it.base and it.base.weaponType then weaponTokens[#weaponTokens + 1] = it.base.weaponType end
+		end
+	end
+	local function weaponOk(req)
+		if not req or req == "" then return true end
+		for tok in req:gmatch("[^,]+") do
+			tok = tok:match("^%s*(.-)%s*$")
+			for _, w in ipairs(weaponTokens) do
+				if w == tok or w:find(tok, 1, true) or tok:find(w, 1, true) then return true end
+			end
+		end
+		return false
+	end
+	local pool = {}
+	for _, gemData in pairs(data.gems) do
+		local ge = gemData.grantedEffect
+		if ge and not ge.support and not ge.legacy and not ge.hidden and not ge.hideFromSideBar
+			and gemData.Tier and gemData.Tier > 0 and not inBuild[gemData.name] and categoryOk(gemData) then
+			local lvl
+			for l = 1, math.min(20, #(ge.levels or {})) do
+				if (ge.levels[l].levelRequirement or 0) <= charLevel then lvl = l end
+			end
+			if lvl and weaponOk(gemData.weaponRequirements) then
+				pool[#pool + 1] = { gemData = gemData, lvl = lvl }
+			end
+		end
+	end
+	table.sort(pool, function(a, b) return a.gemData.name < b.gemData.name end)
+	local function newGemLvl(gemData, lvl)
+		return { nameSpec = gemData.name, gemId = gemData.id, skillId = gemData.grantedEffectId,
+			level = lvl, quality = 0, enabled = true,
+			enableGlobal1 = true, enableGlobal2 = false, count = 1,
+			statSet = { index = 1 }, statSetCalcs = { index = 1 }, corruptLevel = 0 }
+	end
+	local groups = build.skillsTab.socketGroupList
+	local results, evaluated, byName = {}, 0, {}
+	for _, e in ipairs(pool) do
+		if evaluated >= 80 then break end
+		evaluated = evaluated + 1
+		local g = { label = e.gemData.name, enabled = true, gemList = { newGemLvl(e.gemData, e.lvl) } }
+		table.insert(groups, g)
+		build.skillsTab:ProcessSocketGroup(g)
+		build.mainSocketGroup = #groups
+		build.buildFlag = true
+		local ok, m = pcall(function()
+			runCallback("OnFrame")
+			local o = build.calcsTab.mainOutput
+			return { dps = C.dps(o), mana = o.ManaPerSecondCost or 0 }
+		end)
+		table.remove(groups, #groups)
+		build.mainSocketGroup = mainIdx
+		if ok and m.dps > 0 then
+			byName[e.gemData.name] = e
+			local ge = e.gemData.grantedEffect
+			results[#results + 1] = { name = e.gemData.name, dps = rnd(m.dps),
+				percentOfMain = baseM.dps > 0 and rnd(m.dps / baseM.dps * 100) or nil,
+				manaPerSecond = rnd(m.mana), level = e.lvl,
+				levelRequirement = ge.levels[e.lvl] and ge.levels[e.lvl].levelRequirement or nil,
+				tagString = e.gemData.tagString, weaponRequirements = e.gemData.weaponRequirements,
+				tier = e.gemData.Tier, description = (ge.description or ""):match("^([^\n]*)") }
+		end
+	end
+	local fin = measureMain()
+	if math.abs(fin.dps - baseM.dps) > 0.5 then
+		C.emit({ error = "Internal check failed: the trial skills were not undone." })
+		return
+	end
+	table.sort(results, function(a, b) return a.dps > b.dps end)
+	local topN = tonumber(POBTOOL_ARGS[3]) or 8
+	local trimmed = {}
+	for i = 1, math.min(topN, #results) do trimmed[i] = results[i] end
+	-- Best single support for the top candidates (the combo piece a beginner actually needs):
+	-- each compatible support is tried on top of the candidate skill alone, best gain wins.
+	for _, c in ipairs(trimmed) do
+		local e = byName[c.name]
+		if e then
+			local g = { label = c.name, enabled = true, gemList = { newGemLvl(e.gemData, e.lvl) } }
+			table.insert(groups, g)
+			build.skillsTab:ProcessSocketGroup(g)
+			build.mainSocketGroup = #groups
+			build.buildFlag = true
+			runCallback("OnFrame")   -- CalcSetup fills displaySkillList for the new group
+			local active = g.displaySkillList and g.displaySkillList[1]
+			if active then
+				local supPool = {}
+				for _, sd in pairs(data.gems) do
+					local ge = sd.grantedEffect
+					if ge and ge.support and not ge.legacy and not ge.hidden and sd.Tier and sd.Tier > 0
+						and calcLib.canGrantedEffectSupportActiveSkill(ge, active) then
+						supPool[#supPool + 1] = sd
+					end
+				end
+				table.sort(supPool, function(a, b) return a.name < b.name end)
+				local bestSup, bestDps, triedSup = nil, nil, 0
+				for _, sd in ipairs(supPool) do
+					if triedSup >= 60 then break end
+					triedSup = triedSup + 1
+					table.insert(g.gemList, newGemLvl(sd, sd.naturalMaxLevel or 1))
+					build.skillsTab:ProcessSocketGroup(g)
+					build.mainSocketGroup = #groups
+					build.buildFlag = true
+					local ok, m = pcall(function()
+						runCallback("OnFrame")
+						return C.dps(build.calcsTab.mainOutput)
+					end)
+					table.remove(g.gemList, #g.gemList)
+					build.skillsTab:ProcessSocketGroup(g)
+					if ok and (not bestDps or m > bestDps) then bestSup, bestDps = sd, m end
+				end
+				if bestSup and bestDps and bestDps > c.dps * 1.001 then
+					c.bestSupport = { name = bestSup.name, tier = bestSup.Tier,
+						dpsPercent = rnd((bestDps / c.dps - 1) * 100) }
+				end
+			end
+			table.remove(groups, #groups)
+			build.mainSocketGroup = mainIdx
+		end
+	end
+	do
+		local fin2 = measureMain()
+		if math.abs(fin2.dps - baseM.dps) > 0.5 then
+			C.emit({ error = "Internal check failed: the trial skills were not undone." })
+			return
+		end
+	end
+	C.emit({ mainSkill = mainName, mainDps = rnd(baseM.dps), candidates = trimmed,
+		evaluated = evaluated, poolSize = #pool })
+	return
+end
 local calc = build.calcsTab:GetMiscCalculator()
 local idx, skillName = C.mainDamageGroup(calc)
 local wanted = POBTOOL_ARGS[2]

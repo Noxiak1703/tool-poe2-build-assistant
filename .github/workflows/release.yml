@@ -1,7 +1,7 @@
 # Builds the download for a release: push a tag like v0.7.0 and the zip is attached to a GitHub release.
 # The zip holds the repository as it is at the tag (no characters, no config, no installed parts) and
 # .tool-version with the commit;
-# setup.cmd in it installs Python, Path of Building, Ollama and the model on the user's PC.
+# setup.cmd in it installs Python and Path of Building on the user's PC (the chat model is OpenCode Go).
 name: Release
 
 on:

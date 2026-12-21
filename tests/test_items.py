@@ -1,4 +1,4 @@
-"""Tests without PoB and without Ollama: item detection and condensing PoB results.
+"""Tests without PoB and without OpenCode Go: item detection and condensing PoB results.
 
     python -m unittest discover -s tests
 """

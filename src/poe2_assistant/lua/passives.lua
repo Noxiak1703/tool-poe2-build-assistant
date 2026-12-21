@@ -145,8 +145,12 @@ local function evaluate(node, override, points)
 end
 
 local function isCandidate(node)
+	-- Quest reward nodes (isFreeAllocate, e.g. Candlemass' Essence or Medved's Boon) are not spent
+	-- points: the player either took that quest choice or cannot take the node at all, so they must
+	-- never be recommended as allocation targets (or counted as costing a point).
 	return not node.alloc and node.modKey ~= "" and not granted[node.id] and not node.ascendancyName
-		and not node.isAttribute and node.path and node.pathDist and node.pathDist < 1000
+		and not node.isAttribute and not node.isFreeAllocate and not C.isQuestNode(node)
+		and node.path and node.pathDist and node.pathDist < 1000
 		and (node.type == "Normal" or node.type == "Notable" or node.type == "Keystone")
 end
 
@@ -264,6 +268,12 @@ elseif mode == "respec" then
 	local wDps = tonumber(POBTOOL_ARGS[5]) or 1
 	local wEhp = tonumber(POBTOOL_ARGS[6]) or 1
 	local allowEhpLoss = POBTOOL_ARGS[7] == "1"
+	-- Argument 8 "1": full-tree mode. Prune every calculated branch, then build the best tree for the
+	-- points available from scratch, instead of trading a few points against the current tree.
+	local fullMode = POBTOOL_ARGS[8] == "1"
+	-- Argument 9: target character level for fullMode (0 = the character's current level). The extra
+	-- level-up points are added to the budget, so the whole endgame tree can be planned at once.
+	local targetLevel = tonumber(POBTOOL_ARGS[9]) or 0
 	-- Targets that only work against rare, unique or boss enemies would always win against a boss. By default the
 	-- respec is calculated against a normal enemy; the gain against the build's own enemy setting is shown as well.
 	local bossDps = {}
@@ -384,6 +394,14 @@ elseif mode == "respec" then
 	-- Tried for several k; the best result wins. With a negative mana balance every result must keep the
 	-- missing mana per second within 1 of today's.
 	local manaShort = baseGap > 0
+	-- Points the player has from levelling but not yet spent (quest reward nodes are free and not counted here)
+	local usedPts = build.spec:CountAllocNodes()
+	local freePoints = math.max(0, (build.characterLevel or 1) - 1 - usedPts)
+	-- Argument 10: budget override (next-points plan): spend exactly that many points from the
+	-- current tree, without pruning anything (used by the "show the next points" view).
+	local nextBudget = tonumber(POBTOOL_ARGS[10]) or 0
+	if nextBudget > 0 then freePoints = nextBudget end
+	local targetExtra = (targetLevel > (build.characterLevel or 1)) and (targetLevel - (build.characterLevel or 1)) or 0
 	local units = {}
 	for _, v in ipairs(values) do
 		if not v.notCalculatedByPoB and loss(v) / v.points < 1.0 and not (manaShort and v.manaGapChangeIfRemoved > 1) then
@@ -449,48 +467,180 @@ elseif mode == "respec" then
 		return (n.alloc and not removed[n]) or added[n]
 	end
 
+	-- Full-tree mode paths: shortest route from the class start (the precomputed node.path leads to
+	-- the nearest originally allocated node, which is disconnected once everything is peeled).
+	local function pathFromStart(target)
+		local start
+		for _, n in pairs(build.spec.nodes) do
+			if n.type == "ClassStart" and n.alloc then start = n break end
+		end
+		if not start then return nil end
+		local prev, queue = { [start] = false }, { start }
+		local qi = 1
+		while qi <= #queue do
+			local cur = queue[qi]; qi = qi + 1
+			if cur == target then break end
+			for _, o in ipairs(cur.linked or {}) do
+				if prev[o] == nil and not o.ascendancyName and not o.isFreeAllocate and not C.isQuestNode(o) then
+					prev[o] = cur; queue[#queue + 1] = o
+				end
+			end
+		end
+		if prev[target] == nil then return nil end
+		local rev, cur = {}, target
+		while cur and cur ~= start do rev[#rev + 1] = cur; cur = prev[cur] end
+		local path = {}
+		for i = #rev, 1, -1 do path[#path + 1] = rev[i] end
+		return path
+	end
+
 	local best, tried = nil, {}
-	for _, k in ipairs({ 3, 6, 10, 16 }) do
+	for _, k in ipairs(fullMode and { 999 } or nextBudget > 0 and { 0 } or { 0, 3, 6, 10, 16 }) do
 		-- prune
-		local removed, names, freed = {}, {}, 0
+		local removed, names, freed, removeUnits = {}, {}, 0, {}
+		if fullMode then
+			-- Peel every calculated branch (leaves first, several passes): what remains allocated is
+			-- only what PoB does not calculate, quest rewards and the class start.
+			local order = {}
+			for _, v in ipairs(values) do if not v.notCalculatedByPoB then order[#order + 1] = v end end
+			table.sort(order, function(a, b) return #a.removes < #b.removes end)
+			local progress = true
+			while progress do
+				progress = false
+				for _, v in ipairs(order) do
+					local hasUnmodeled = false
+					for _, id in ipairs(v.removes) do
+						local w = byId[id]
+						if w and w.notCalculatedByPoB then hasUnmodeled = true break end
+					end
+					if not hasUnmodeled then
+						local try, freshIds = {}, {}
+						for n in pairs(removed) do try[n] = true end
+						for _, id in ipairs(v.removes) do
+							local n = build.spec.nodes[id]
+							if n and removable(n) and not try[n] then try[n] = true; freshIds[#freshIds + 1] = id end
+						end
+						if #freshIds > 0 and connected(try, {}) then
+							removed = try
+							freed = freed + #freshIds
+							progress = true
+							names[#names + 1] = v.name
+							removeUnits[#removeUnits + 1] = { name = v.name, points = #freshIds, ids = freshIds }
+						end
+					end
+				end
+			end
+		end
 		for _, u in ipairs(units) do
+			if fullMode then break end
 			if freed >= k then break end
 			-- a unit only goes if the rest of the tree stays connected without it
-			local try, fresh = {}, 0
+			local try, fresh, freshIds = {}, 0, {}
 			for n in pairs(removed) do try[n] = true end
 			for _, id in ipairs(u.removes) do
 				local n = build.spec.nodes[id]
-				if not try[n] then try[n] = true; fresh = fresh + 1 end
+				if not try[n] then try[n] = true; fresh = fresh + 1; freshIds[#freshIds + 1] = id end
 			end
 			if fresh > 0 and connected(try, {}) then
 				removed = try
 				freed = freed + fresh
 				names[#names + 1] = u.name .. (fresh > 1 and (" (" .. fresh .. " points)") or "")
+					removeUnits[#removeUnits + 1] = { name = u.name, points = fresh, ids = freshIds }
 			end
 		end
-		if freed > 0 then
+		if freed > 0 or freePoints > 0 then
 			-- fill
-			local added, chosen, free = {}, {}, freed
+			local added, chosen, free = {}, {}, freed + freePoints + targetExtra
 			local current = run(removed, added)
 			while true do
 				local pick, pickSet, pickCost, pickO, pickGain
-				for _, t in ipairs(pool) do
-					local node = build.spec.nodes[t.id]
-					if not allocatedAfter(node, removed, added) then
-						local cost, set = 0, {}
-						for _, p in ipairs(node.path or {}) do
+				local candList = {}
+				if fullMode then
+					-- Nearest notables/keystones from everything allocated so far (BFS over the tree graph):
+					-- from scratch the static pool (near the originally allocated nodes) runs out fast.
+					local dist, prev, queue = {}, {}, {}
+					for _, n in pairs(build.spec.nodes) do
+						if allocatedAfter(n, removed, added) then dist[n] = 0; queue[#queue + 1] = n end
+					end
+					local qi = 1
+					while qi <= #queue do
+						local cur = queue[qi]; qi = qi + 1
+						for _, o in ipairs(cur.linked or {}) do
+							if dist[o] == nil and not o.ascendancyName and not o.isFreeAllocate and not C.isQuestNode(o) then
+								dist[o] = dist[cur] + (allocatedAfter(o, removed, added) and 0 or 1)
+								prev[o] = cur; queue[#queue + 1] = o
+							end
+						end
+					end
+					for _, n in pairs(build.spec.nodes) do
+						if dist[n] and dist[n] > 0 and dist[n] <= free and not allocatedAfter(n, removed, added)
+							and (n.type == "Notable" or n.type == "Keystone" or n.type == "Normal") and n.modKey ~= "" and not granted[n.id] and not n.isAttribute then
+							local rev, cur = {}, n
+							while cur and dist[cur] and dist[cur] > 0 do rev[#rev + 1] = cur; cur = prev[cur] end
+							local pathNodes, ids = {}, {}
+							for x = #rev, 1, -1 do pathNodes[#pathNodes + 1] = rev[x] end
+							for x = 1, #pathNodes do ids[x] = pathNodes[#pathNodes - x + 1].id end
+							candList[#candList + 1] = { node = n, path = pathNodes, name = n.dn, id = n.id, ids = ids,
+								conditions = conditions(n), dist = dist[n] }
+						end
+					end
+					table.sort(candList, function(a, b)
+						if a.dist ~= b.dist then return a.dist < b.dist end
+						return a.name < b.name
+					end)
+					-- Only the nearest frontier: gradual growth, no long jumps to a far notable
+					local trimmed, minDist = {}, candList[1] and candList[1].dist or 0
+					local capN = 20
+					for x = 1, math.min(capN, #candList) do
+						if candList[x].dist > minDist + 3 then break end
+						trimmed[x] = candList[x]
+					end
+					candList = trimmed
+					-- Plus the strongest targets overall (from the pool): when the local frontier
+					-- gives nothing for this build, a farther cluster is still reachable by walking
+					-- through zero-gain nodes, and the gain is measured on the whole path.
+					local inCand = {}
+					for _, c in ipairs(candList) do inCand[c.id] = true end
+					for _, t in ipairs(pool) do
+						local n = build.spec.nodes[t.id]
+						if n and not inCand[n.id] and not allocatedAfter(n, removed, added) then
+							local pathNodes = pathFromStart(n)
+							if pathNodes then
+								local d = 0
+								for _, pn in ipairs(pathNodes) do if not allocatedAfter(pn, removed, added) then d = d + 1 end end
+								if d > 0 and d <= free then
+									candList[#candList + 1] = { node = n, path = pathNodes, name = t.name, id = t.id, ids = t.ids, conditions = t.conditions, dist = d }
+									inCand[n.id] = true
+								end
+							end
+						end
+					end
+				else
+					for _, t in ipairs(pool) do
+						candList[#candList + 1] = { node = build.spec.nodes[t.id], path = nil, name = t.name, id = t.id, ids = t.ids, conditions = t.conditions }
+					end
+				end
+				for _, cand in ipairs(candList) do
+					local node = cand.node
+					if node and not allocatedAfter(node, removed, added) then
+						local cost, set, viaRemoved = 0, {}, false
+						local pathNodes = cand.path or node.path or {}
+						for _, p in ipairs(pathNodes) do
+							if removed[p] then viaRemoved = true end
 							if not allocatedAfter(p, removed, added) then cost = cost + 1; set[p] = true end
 						end
-						if cost > 0 and cost <= free then
+						-- A target reachable only by re-buying a node this plan removes is not a real gain
+						-- (in full-tree mode everything is removed first, so paths through it are the point)
+						if cost > 0 and cost <= free and (fullMode or not viaRemoved) then
 							local tr, ta = {}, {}
 							for n in pairs(removed) do if not set[n] then tr[n] = true end end
 							for n in pairs(added) do ta[n] = true end
 							for n in pairs(set) do if not n.alloc then ta[n] = true end end
 							local o = run(tr, ta)
 							local gain = (score(o) - score(current)) / cost
-							if gain > 0 and (not pickGain or gain > pickGain) and (not manaShort or gap(o) <= refGap + 1) and ehpOk(o)
+							if gain > 0 and (not pickGain or gain > pickGain) and (fullMode or not manaShort or gap(o) <= refGap + 1) and (fullMode or ehpOk(o))
 								and connected(tr, ta) then
-								pick, pickSet, pickCost, pickO, pickGain = t, { removed = tr, added = ta }, cost, o, gain
+								pick, pickSet, pickCost, pickO, pickGain = cand, { removed = tr, added = ta }, cost, o, gain
 							end
 						end
 					end
@@ -498,24 +648,25 @@ elseif mode == "respec" then
 				if not pick then break end
 				removed, added, current = pickSet.removed, pickSet.added, pickO
 				free = free - pickCost
-				chosen[#chosen + 1] = { name = pick.name, points = pickCost, conditions = pick.conditions }
+				chosen[#chosen + 1] = { name = pick.name, id = pick.id, ids = pick.ids, points = pickCost, conditions = pick.conditions }
+
 			end
 			local cnames = {}
 			for _, c in ipairs(chosen) do cnames[#cnames + 1] = c.name end
 			tried[#tried + 1] = { k = k, freed = freed, pruned = names, added = cnames, left = free,
-				total = round(score(current)), connected = connected(removed, added), manaGap = round(gap(current)) }
-			if #chosen > 0 and connected(removed, added) and (not manaShort or gap(current) <= refGap + 1) and ehpOk(current) then
+				total = round(score(current)), connected = connected(removed, added), manaGap = round(gap(current)), }
+			if #chosen > 0 and connected(removed, added) and (not manaShort or gap(current) <= refGap + 1) and (fullMode or ehpOk(current)) then
 				local total = score(current)
-				if total > 0 and (not best or total > best.total) then
-					best = { total = total, k = k, removeNames = names, add = chosen, o = current, free = free, removed = removed }
+				if fullMode or (total > 0 and (not best or total > best.total)) then
+					best = { total = total, k = k, removeNames = names, removeUnits = removeUnits, add = chosen, o = current, free = free, removed = removed }
 				end
 			end
 		end
 	end
-	local plan = { remove = {}, add = {}, tried = tried }
+	local plan = { remove = {}, add = {}, tried = tried, fullTree = fullMode or nil, targetLevel = targetLevel > 0 and targetLevel or nil, nextPoints = nextBudget > 0 and nextBudget or nil }
 	if best then
 		local o = best.o
-		plan.remove = best.removeNames
+		plan.remove = best.removeUnits
 		plan.add = best.add
 		plan.pointsLeftOver = best.free
 		plan.prunedPoints = best.k
@@ -539,6 +690,7 @@ elseif mode == "respec" then
 	for i = 1, math.min(10, #targets) do result.bestTargets[i] = targets[i] end
 	result.respec = plan
 	result.manaBalance = round(-baseGap)
+	result.freePoints = freePoints
 	result.maxPoints = maxPoints
 	result.enemy = enemy
 	result.weights = { dps = wDps, ehp = wEhp }

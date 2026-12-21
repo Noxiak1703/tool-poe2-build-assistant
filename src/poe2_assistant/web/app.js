@@ -37,11 +37,13 @@ async function call(path, body) {
 /* ---------- State ---------- */
 const S = {
   chars: [], char: null, view: null, info: {},
-  ov: null, tree: null, ps: null, focus: localStorage.getItem("focus") || "damage", pts: 4,
+  ov: null, tree: null, ps: null, focus: "damage", pts: 4, respec: null, showPlan: false,
+  treeDetails: localStorage.getItem("treeDetails") === "1", full: null, whole: null, showWhole: false, next: null, showNext: false,
+  gemDetails: localStorage.getItem("gemsDetails") === "1", cand: null, candBusy: false,
   sug: null, sel: null, nodeEval: {}, gems: null, gemsBusy: false, cmp: null, cmpBusy: false,
   plan: null, chatBusy: false, busy: new Set(),
 };
-const VIEWS = ["overview", "tree", "items", "craft", "gems", "plan", "quests", "chat"];
+const VIEWS = ["overview", "tree", "items", "craft", "gems", "plan", "quests", "chat", "settings"];
 const api = (what) => `/api/c/${encodeURIComponent(S.char)}/${what}`;
 
 function setBusy(key, on) { on ? S.busy.add(key) : S.busy.delete(key); renderStatus(); }
@@ -114,6 +116,8 @@ function show(v) {
   if (v === "quests") loadQuests();
   if (v === "craft") loadCraft();
   if (v === "items") loadSlots();
+  if (v === "settings") loadSettings();
+  if (v === "gems") loadGemsPlan();
   if (v === "chat") scrollChat();
   renderView();
 }
@@ -121,6 +125,120 @@ function renderView() {
   if (!S.char) return;
   ({ overview: renderOverview, tree: renderInspector, items: renderItems, gems: renderGems, plan: renderPlan, quests: renderQuests, craft: renderCraft }[S.view] || (() => {}))();
 }
+/* ---------- Settings: OpenCode Go model and API key (key stored encrypted on the server, never shown) ---------- */
+function renderKeyState(s) {
+  S.hasKey = !!s.hasApiKey;
+  $("keyState").textContent = !s.hasApiKey ? t("No API key saved yet. The assistant chat needs one.") :
+    s.keyFromEnv ? t("A key is set via the OPENCODE_API_KEY environment variable.") :
+    t("Saved key: {hint}. Leave the field empty to keep it.", { hint: s.apiKeyHint || "" });
+  updateModelVisibility();
+}
+function updateModelVisibility() {   // no key typed or saved -> picking a model makes no sense
+  const show = !!(S.hasKey || $("apiKeyInput")?.value.trim());
+  const row = $("modelRow"), note = $("modelNote");
+  if (row) row.hidden = !show;
+  if (note) note.hidden = !show;
+}
+$("apiKeyInput").addEventListener("input", updateModelVisibility);
+async function loadModels() {   // models available with the saved key (falls back to the public list)
+  const m = await call("/api/models").catch(() => ({ models: [] }));
+  $("modelList").innerHTML = (m.models || []).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  return m.models || [];
+}
+async function loadSettings() {
+  try {
+    const s = await call("/api/settings");
+    $("modelInput").value = s.model || "";
+    $("apiKeyInput").value = "";
+    renderKeyState(s);
+    loadPoeLogin();
+    if (S.hasKey) { if (!(await loadModels()).length) $("settingsMsg").textContent = t("The model list from OpenCode Go could not be loaded; type a model id by hand."); }
+    else $("modelList").innerHTML = "";
+  } catch (e) { $("settingsMsg").textContent = e.message; }
+}
+function testErrorText(code) {
+  return t({
+    invalid_key: "Invalid API key (401). Check that the key is active and belongs to an account with an OpenCode Go subscription.",
+    no_subscription: "The key works, but this account has no active OpenCode Go subscription (403).",
+    network: "Cannot reach OpenCode (network or internet problem).",
+    no_key: "No API key saved yet. The assistant chat needs one.",
+    "Not found.": "The server is running old code. Restart it (restart.cmd) and this button will work.",
+  }[code] || code);
+}
+$("testConnBtn").onclick = async () => {
+  const btn = $("testConnBtn");
+  btn.disabled = true;
+  $("settingsMsg").textContent = t("Testing connection…");
+  try {
+    const body = { model: $("modelInput").value.trim() };
+    const typed = $("apiKeyInput").value.trim();
+    if (typed) body.apiKey = typed;
+    const r = await call("/api/settings/test-connection", body);
+    $("modelList").innerHTML = (r.models || []).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+    $("settingsMsg").textContent = t("Connection works: {n} models available, response in {ms} ms. Click Save to keep this key.", { n: r.modelsCount, ms: r.latencyMs });
+  } catch (e) { $("settingsMsg").textContent = testErrorText(e.message); }
+  btn.disabled = false;
+};
+$("settingsForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const body = { model: $("modelInput").value.trim() };
+  const key = $("apiKeyInput").value.trim();
+  if (key) body.apiKey = key;
+  $("settingsMsg").textContent = t("Saving…");
+  try {
+    const s = await call("/api/settings", body);
+    $("apiKeyInput").value = "";
+    renderKeyState(s);
+    await loadModels();   // refresh the model list with the newly saved key
+    $("settingsMsg").textContent = t("Saved. The chat now uses model {model}.", { model: s.model });
+    const r = await call("/api/characters").catch(() => null);
+    if (r) $("chatModel").textContent = t("{model} · answers in {lang}", { model: r.model, lang: LANG === "de" ? "Deutsch" : r.language });
+    if (S.char) pickChar(S.char);
+  } catch (e) { $("settingsMsg").textContent = e.message; }
+};
+$("settingsClearKey").onclick = async () => {
+  $("settingsMsg").textContent = t("Saving…");
+  try {
+    const s = await call("/api/settings", { clearApiKey: true });
+    renderKeyState(s);
+    $("settingsMsg").textContent = t("Saved key removed.");
+  } catch (e) { $("settingsMsg").textContent = e.message; }
+};
+/* ---------- PoE account login (OAuth in the browser, token stored encrypted on the server) ---------- */
+let poePoll = null;
+function renderPoeLogin(s) {
+  const waiting = s.state === "waiting";
+  const text = s.connected ? t("PoE account connected.") :
+    s.state === "error" ? (s.message || t("Login failed.")) :
+    waiting ? t("Waiting for login in the browser…") :
+    s.pobLoginSaved ? t("Logged in through Path of Building. Connecting here is optional.") :
+    t("No PoE account connected yet.");
+  const st = $("poeLoginState"); if (st) st.textContent = text;
+  const btn = $("poeLoginBtn"); if (btn) { btn.disabled = waiting; btn.textContent = t(waiting ? "Waiting for login in the browser…" : "Connect PoE account"); }
+  const out = $("poeLogoutBtn"); if (out) out.hidden = !s.connected;
+  const ds = $("adPoeLoginState"); if (ds) ds.textContent = text;
+  const db = $("adPoeLoginBtn"); if (db) { db.disabled = waiting; db.textContent = t(waiting ? "Waiting for login in the browser…" : "Connect PoE account"); }
+}
+async function loadPoeLogin() { try { renderPoeLogin(await call("/api/poe-login/status")); } catch { /* dialog may be closed */ } }
+async function startPoeLogin() {
+  const msg = $("poeLoginMsg");
+  try {
+    const r = await call("/api/poe-login/start", {});
+    if (r.url) { const w = $("poeLoginLinkWrap"), a = $("poeLoginLink"); if (w && a) { a.href = r.url; w.hidden = false; } }
+    renderPoeLogin(r);
+    clearInterval(poePoll);
+    poePoll = setInterval(async () => {
+      try {
+        const s = await call("/api/poe-login/status");
+        renderPoeLogin(s);
+        if (s.state === "done") { clearInterval(poePoll); if (msg) msg.textContent = t("PoE account connected."); }
+        if (s.state === "error") { clearInterval(poePoll); if (msg) msg.textContent = s.message || ""; }
+      } catch { /* keep polling */ }
+    }, 2000);
+  } catch (e) { if (msg) msg.textContent = e.message; }
+}
+$("poeLoginBtn").onclick = startPoeLogin;
+$("poeLogoutBtn").onclick = async () => { try { renderPoeLogin(await call("/api/poe-login/disconnect", {})); } catch (e) { $("poeLoginMsg").textContent = e.message; } };
 document.querySelectorAll(".nav button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
 matchMedia("(min-width: 1180px)").addEventListener("change", () => { if (S.view === "chat") show("overview"); });
 
@@ -234,13 +352,16 @@ function renderItems() {
       `<div class="grid"><section class="panel span2"><div class="form">` +
       `<textarea id="itemText" placeholder="Item Class: Daggers&#10;Rarity: Rare&#10;…"></textarea>` +
       `<div class="line"><label>${t("Slot")} <select id="itemSlot">${SLOTS.map((s) => `<option value="${s}">${s === "auto" ? t("Automatic") : t(s)}</option>`).join("")}</select></label>` +
-      `<button class="btn primary" id="itemGo" style="align-self:end">${t("Compare")}</button></div></div></section></div><div id="itemResult"></div><div id="slotNeeds"></div>`;
+      `<button class="btn primary" id="itemGo" style="align-self:end">${t("Compare")}</button>` +
+      `<button class="btn ghost" id="itemManyGo" style="align-self:end">${t("Compare all pasted items")}</button></div></div></section></div><div id="itemResult"></div><div id="slotNeeds"></div>`;
     el.dataset.ready = "1";
     $("itemGo").onclick = compareItem;
+    $("itemManyGo").onclick = compareMany;
   }
   renderSlotNeeds();
   const r = $("itemResult");
   if (S.cmpBusy) { r.innerHTML = `<div class="busy-line"><span class="dot busy"></span>${t("Calculating in Path of Building…")}</div>`; return; }
+  if (S.cmpMany) { renderBulk(r); return; }
   if (!S.cmp) { r.innerHTML = ""; return; }
   if (S.cmp.error) { r.innerHTML = `<div class="panel err" style="margin-top:14px">${esc(S.cmp.error)}</div>`; return; }
   const c = S.cmp;
@@ -406,10 +527,53 @@ function renderJewel(r, c) {
 async function compareItem() {
   const text = $("itemText").value.trim();
   if (!text) { $("itemText").focus(); return; }
-  S.cmpBusy = true; S.cmp = null; renderItems(); setBusy("Comparing the item", true);
+  S.cmpBusy = true; S.cmp = null; S.cmpMany = null; renderItems(); setBusy("Comparing the item", true);
   try { S.cmp = await call(api("compare"), { text, slot: $("itemSlot").value }); }
   catch (e) { S.cmp = { error: e.message }; }
   S.cmpBusy = false; setBusy("Comparing the item", false); renderItems();
+}
+
+/* ---------- Many items at once: every pasted item tried against the worn gear, ranked per slot ---------- */
+const VERDICTS = { equip: "Equip", equip_breaks_res: "Best in slot, but drops a resistance below max", keep_current: "Keep current", cannot_equip: "Cannot equip (attributes)" };
+async function compareMany() {
+  const text = $("itemText").value.trim();
+  if (!text) { $("itemText").focus(); return; }
+  S.cmpBusy = true; S.cmp = null; S.cmpMany = null; renderItems(); setBusy("Comparing the item", true);
+  try { S.cmpMany = await call(api("compare-many"), { text, slot: $("itemSlot").value }); }
+  catch (e) { S.cmpMany = { error: e.message }; }
+  S.cmpBusy = false; setBusy("Comparing the item", false); renderItems();
+}
+function renderBulk(r) {
+  const m = S.cmpMany;
+  if (m.error) { r.innerHTML = `<div class="panel err" style="margin-top:14px">${esc(m.error)}</div>`; return; }
+  const groups = [];
+  for (const row of m.rows || []) {
+    const g = groups[groups.length - 1];
+    if (g && g.slot === row.slot) g.rows.push(row); else groups.push({ slot: row.slot, rows: [row] });
+  }
+  let html = `<div class="page-head" style="margin-top:22px"><h1>${t("Pasted items analysis")}</h1>` +
+    `<span class="sub">${esc(t("{n} items compared", { n: m.count }))}` +
+    (m.duplicatesSkipped ? ` · ${esc(t("{n} duplicates skipped", { n: m.duplicatesSkipped }))}` : "") + `</span></div>` +
+    `<div class="note">${t("Each item is tried against what you wear now and sorted per slot. Equipping several at once can change resistances and attributes, so check the build again after equipping the best ones.")}</div>`;
+  for (const g of groups) {
+    html += `<section class="panel" style="margin-top:14px"><h2>${esc(t(g.slot))}</h2><table class="t"><tr>` +
+      `<th>${t("Item")}</th><th>${t("Damage")}</th><th>${t("EHP")}</th><th>${t("Life")}</th><th>${t("Resistance")}</th><th>${t("Verdict")}</th></tr>` +
+      g.rows.map((x) => `<tr><td><b>${esc(x.item)}</b>${x.base && x.base !== x.item ? `<div class="sub">${esc(x.base)}</div>` : ""}` +
+        `<div class="sub">${t("replaces {item}", { item: x.replaces?.name || x.replaces || "" })}</div></td>` +
+        `<td class="v ${sign(x.damagePercent)}">${pct(x.damagePercent)}</td>` +
+        `<td class="v ${sign(x.ehpPercent)}">${pct(x.ehpPercent)}</td>` +
+        `<td class="v ${sign(x.lifeDiff)}">${x.lifeDiff == null ? "–" : (x.lifeDiff > 0 ? "+" : "") + fmt(x.lifeDiff)}</td>` +
+        `<td>${x.resWorsened && Object.keys(x.resWorsened).length ? `<span class="res-warn">${esc(Object.entries(x.resWorsened).map(([k, v]) => `${k}: ${fmt(v.before)} → ${fmt(v.after)}`).join("; "))}</span>` : "–"}</td>` +
+        `<td><b>${esc(t(VERDICTS[x.verdict] || x.verdict))}</b>` +
+        (x.bestInSlot ? `<div class="sub">${t("Best in slot")}</div>` : "") +
+        (x.missingAttributes && Object.keys(x.missingAttributes).length ? `<div class="sub">${esc(t("Missing attributes: {list}", { list: Object.entries(x.missingAttributes).map(([a, n]) => `${t(STAT_NAMES[a])} ${fmt(n)}`).join(", ") }))}</div>` : "") +
+        `</td></tr>`).join("") + `</table></section>`;
+  }
+  if (m.jewels?.length) html += `<section class="panel" style="margin-top:14px"><h2>${t("Jewel")}</h2>` +
+    m.jewels.map((j) => `<div class="row"><span class="n">${esc(j.item)}</span><span>${esc(j.best || "")}</span></div>`).join("") + `</section>`;
+  if (m.errors?.length) html += `<section class="panel err" style="margin-top:14px"><h2>${t("Item")}</h2>` +
+    m.errors.map((e) => `<div>${esc(e.nr)}. ${esc(e.error)}</div>`).join("") + `</section>`;
+  r.innerHTML = html;
 }
 
 /* ---------- Gems ---------- */
@@ -463,19 +627,76 @@ function utilityPanel(g) {
       list.map((a) => `<div class="row"><span class="n">${esc(a.name)} <span class="muted">${t("tier {n}", { n: a.tier })}</span></span><span class="d">${esc(a.description || "")}</span></div>`).join("") +
       `</div></details>`).join("") + `</section>`;
 }
+function supportAdvice(g) {   // plain-language verdict for one skill's supports (simple mode)
+  const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
+  const weak = (g.currentSupports || []).find((x) => Math.abs(x.dpsPercentIfRemoved) < 0.05);
+  const lines = [];
+  if (weak) lines.push(t("Remove {gem}: it adds no damage.", { gem: weak.name }));
+  if (swaps[0]) lines.push(t("Best swap: {remove} → {add} ({pct} damage).", { remove: swaps[0].remove, add: swaps[0].add, pct: pct(swaps[0].dpsPercent) }));
+  else if (!weak && (g.currentSupports || []).length) lines.push(t("Your current supports are good."));
+  const add = (g.bestToAdd || [])[0];
+  if (add) lines.push(t("If you have a free socket, add {gem} ({pct}).", { gem: add.name, pct: pct(add.dpsPercentIfAdded) }));
+  return lines;
+}
+function gemPlanHtml() {   // the whole gem setup in a few numbered steps, like the tree plan
+  const o = S.ov, steps = [];
+  if (!o || o.error) return `<div class="note">${t("Loading the build…")}</div>`;
+  const main = o.main_damage_skill;
+  const mg = (o.skills || []).find((s) => s.name === main);
+  const act = mg?.gems.find((x) => !x.support);
+  const sup = (mg?.gems || []).filter((x) => x.support && x.enabled).map((x) => x.name);
+  if (main) steps.push(t("Your main skill: {name} (level {level}) with supports: {list}.", { name: main, level: act ? act.level : "–", list: sup.join(", ") || "–" }));
+  if (S.gemsBusy) steps.push(t("Rating support gems"));
+  else if (S.gems && !S.gems.error && !S.gems.noDamage) steps.push(...supportAdvice(S.gems));
+  else if (S.gems?.error) steps.push(S.gems.error);
+  const cand = S.cand?.candidates?.[0];
+  if (S.candBusy) steps.push(t("Trying new skills in Path of Building…"));
+  else if (cand) steps.push(cand.bestSupport
+    ? t("Also try: {name} ({pct} of main skill damage) with support {support}.", { name: cand.name, pct: `${fmt(cand.percentOfMain, 0)}\u202f%`, support: cand.bestSupport.name })
+    : t("Also try: {name} ({pct} of main skill damage).", { name: cand.name, pct: `${fmt(cand.percentOfMain, 0)}\u202f%` }));
+  const util = (o.skills || []).filter((s) => s.name !== main && !(o.dps?.[s.name]?.dps > 0)).map((s) => s.name);
+  if (main && util.length) steps.push(t("Your combo: {main} attacks, supported by {utility}.", { main, utility: util.join(", ") }));
+  return steps.map((x, i) => `<div class="plan-step"><b>${i + 1}.</b> ${esc(x)}</div>`).join("");
+}
+function loadGemsPlan() {
+  if (!S.char) return;
+  if (!S.cand && !S.candBusy) loadCandidates();
+  const main = S.ov?.main_damage_skill;
+  if (main && !S.gems && !S.gemsBusy) { S.gemSkill = main; loadGems(main); }
+}
 function renderGems() {
   const el = $("view-gems"), o = S.ov;
   // Damage skills first (strongest on top), then skills without damage (buffs, marks, banners)
   const dmg = o && !o.error ? Object.entries(o.dps || {}).sort((a, b) => b[1].dps - a[1].dps).map(([n]) => n) : [];
   const names = dmg.concat(o && !o.error ? (o.skills || []).map((x) => x.name).filter((n, i, a) => !dmg.includes(n) && a.indexOf(n) === i) : []);
   const cur = S.gemSkill || $("gemSkill")?.value || o?.main_damage_skill || names[0] || "";
-  let html = `<div class="page-head"><h1>${t("Support gems")}</h1><span class="sub">${t("Rated by the skill's damage in Path of Building.")}</span></div>` +
+  let html = `<div class="page-head"><h1>${t("Gems and skills")}</h1><span class="sub">${t("Rated by the skill's damage in Path of Building.")}</span></div>` +
     `<div class="panel" style="margin-bottom:14px"><div class="form"><div class="line">` +
     `<label>${t("Skill")} <select id="gemSkill">${names.map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` +
     `<label>${t("Gem tiers")} <select id="gemTier">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option value="${n}" ${n === (S.gemTier || 0) ? "selected" : ""}>${n ? t("up to tier {n}", { n }) : t("All tiers")}</option>`).join("")}</select></label>` +
     `<label>${t("Support sockets")} <select id="gemSockets">${gemSocketOptions(cur)}</select></label>` +
     `<button class="btn primary" id="gemGo" style="align-self:end" ${S.gemsBusy ? "disabled" : ""}>${t("Calculate")}</button>` +
     `<span class="sub" style="align-self:end;padding-bottom:8px">${t("Takes about half a minute.")}</span></div></div></div>`;
+  // What you have: every skill group in the build, with its gems (names stay English)
+  const skillRows = o && !o.error ? (o.skills || []).map((sg) => {
+    const d = (o.dps || {})[sg.name];
+    const act = (sg.gems || []).filter((x) => !x.support);
+    const sup = (sg.gems || []).filter((x) => x.support && x.enabled).map((x) => x.name);
+    return `<div class="row"><span class="n">${esc(sg.name)}${sg.name === o.main_damage_skill ? ` <span class="muted">(${t("Main skill")})</span>` : ""}` +
+      `<div class="sub">${act.map((a) => `${esc(a.name)} · ${t("level {n}", { n: a.level })}${a.maxLevelForCharacter ? "/" + a.maxLevelForCharacter : ""}`).join(", ")}</div></span>` +
+      `<span class="v">${d ? fmt(d.dps) : "–"}</span><span class="d">${sup.length ? esc(sup.join(", ")) : ""}${sg.grantedBy ? ` · ${esc(t("Granted by {slot}", { slot: sg.grantedBy }))}` : ""}</span></div>`;
+  }).join("") : "";
+  html += `<section class="panel" style="margin-bottom:14px"><h2>${t("Your skills")}</h2><div class="rows">${skillRows}</div></section>`;
+  html += `<section class="panel" style="margin-bottom:14px"><h2>${t("Your gem plan")}</h2>${gemPlanHtml()}</section>`;
+  // Skills you do not have yet, tried in PoB (no supports): ranked by their damage alone
+  html += `<section class="panel" style="margin-bottom:14px"><h2>${t("Skills to try")}<span class="sub">${t("Not in your build yet")}</span></h2>`;
+  if (S.candBusy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Trying new skills in Path of Building…")}</div>`;
+  else if (S.cand?.error) html += `<div class="err">${esc(S.cand.error)}</div>`;
+  else if (S.cand) html += `<div class="rows">` + (S.cand.candidates || []).map((c) =>
+    `<div class="row"><span class="n">${esc(c.name)}</span><span class="v">${fmt(c.dps)}</span>` +
+    `<span class="d">${fmt(c.percentOfMain, 0)}\u202f% ${t("of main skill")}${S.gemDetails ? ` · ${esc(c.tagString || "")} · ${t("level {n}", { n: c.level })} · ${fmt(c.manaPerSecond, 1)}/s mana${c.bestSupport ? ` · ${esc(t("with support {support}", { support: c.bestSupport.name }))}` : ""}` : ""}</span></div>`).join("") + `</div>`;
+  else html += `<div class="note">${t("New skills are tried here without support gems, at a gem level your character can use. Take one in game, import again (Odśwież), and its supports can be rated above.")}</div>`;
+  html += `<button class="btn" id="candGo" style="margin-top:10px" ${S.candBusy ? "disabled" : ""}>${t("Find skills to try")}</button></section>`;
   const g = S.gems;
   if (S.gemsBusy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Trying every compatible support in Path of Building…")}</div>`;
   else if (g?.noDamage) html += utilityPanel(g) + (g.manaFixes ? `<div style="margin-top:14px">${manaPanel(g)}</div>` : "");
@@ -483,6 +704,10 @@ function renderGems() {
   else if (g) {
     const swaps = (g.bestSwaps || []).filter((x) => x.dpsPercent > 0);
     const combo = g.bestCombination;
+    if (!S.gemDetails) {   // simple verdict first; the full tables are behind "read more"
+      html += `<section class="panel" style="margin-bottom:14px"><h2>${esc(g.skill)}<span class="sub">${fmt(g.dps)} DPS</span></h2>` +
+        supportAdvice(g).map((x) => `<div class="plan-step">${esc(x)}</div>`).join("") + `</section>`;
+    } else {
     if (combo) html += `<section class="panel" style="margin-bottom:14px"><h2>${t("Best combination")}<span class="sub">${esc(t("{n} more sockets", { n: combo.extraSockets }))}</span></h2>` +
       `<div class="hero"><div class="value ${sign(combo.dpsPercentTotal)}" style="font-size:36px">${pct(combo.dpsPercentTotal)}<small>${esc(g.skill)} DPS</small></div></div>` +
       (combo.removed.length ? `<div class="fact"><span class="dot warn"></span>${esc(t("Out first (adds no damage): {list}", { list: combo.removed.join(", ") }))}</div>` : "") +
@@ -508,21 +733,34 @@ function renderGems() {
         `<div class="warnbox">${t("These gems have no tier in PoB's data. Some no longer exist in the live game (e.g. Bleed I–IV), others only drop. Look for them in the Gemcutting window before planning with them.")}</div><div class="rows">` +
         g.unverifiedAvailability.map((x) => `<div class="row"><span class="n">${esc(x.name)}</span><span class="v muted">${pct(x.dpsPercentIfAdded)}</span></div>`).join("") + `</div></section>` : "") +
       `</div>`;
+    }
   } else html += `<div class="empty">${t("Pick a skill and press Calculate.")}</div>`;
+  html += `<button class="btn ghost small more-btn" id="gemMoreBtn">${t(S.gemDetails ? "Show less" : "I want to read more")}</button>`;
   el.innerHTML = html;
   $("gemGo").onclick = loadGems;
+  $("candGo").onclick = loadCandidates;
+  $("gemMoreBtn").onclick = () => { S.gemDetails = !S.gemDetails; localStorage.setItem("gemsDetails", S.gemDetails ? "1" : "0"); renderGems(); };
   $("gemSkill").onchange = () => { S.gemSkill = $("gemSkill").value; S.gemSockets = 0; $("gemSockets").innerHTML = gemSocketOptions(S.gemSkill); };
 }
-async function loadGems() {
-  const skill = $("gemSkill").value;
-  S.gemTier = Number($("gemTier").value) || 0;  // read before the view is drawn again
+async function loadGems(skillArg) {
+  const skill = skillArg || $("gemSkill")?.value || S.ov?.main_damage_skill || "";
+  if (!skill) return;
+  S.gemTier = Number($("gemTier")?.value) || 0;  // read before the view is drawn again
   S.gemSkill = skill;
-  S.gemSockets = Number($("gemSockets").value) || 0;
+  S.gemSockets = Number($("gemSockets")?.value) || 0;
   const extra = Math.max(0, S.gemSockets - supportsInUse(skill));
   S.gemsBusy = true; renderGems(); setBusy("Rating support gems", true);
   try { S.gems = await call(api("gems") + "?skill=" + encodeURIComponent(skill) + "&maxTier=" + S.gemTier + "&extra=" + extra); }
   catch (e) { S.gems = { error: e.message }; }
   S.gemsBusy = false; setBusy("Rating support gems", false);
+  if (S.view === "gems") renderGems();
+}
+async function loadCandidates() {
+  if (!S.char || S.candBusy) return;
+  S.candBusy = true; S.cand = null; renderGems(); setBusy("Rating support gems", true);
+  try { S.cand = await call(api("skill-candidates")); }
+  catch (e) { S.cand = { error: e.message }; }
+  S.candBusy = false; setBusy("Rating support gems", false);
   if (S.view === "gems") renderGems();
 }
 
@@ -1098,13 +1336,46 @@ function sugList() {
   if (!S.ps || S.ps.busy || S.ps.error || S.focus === "none") return [];
   return (S.focus === "defence" ? S.ps.bestForDefence : S.ps.bestForDamage) || [];
 }
+function activeSuggestion() {   // the plan shown on the canvas: next points, then whole endgame tree, then full tree, then incremental respec
+  if (S.showNext && S.next && !S.next.busy && !S.next.error) return S.next.respec_suggestion || {};
+  if (S.showWhole && S.whole && !S.whole.busy && !S.whole.error) return S.whole.respec_suggestion || {};
+  return ((S.full && !S.full.busy && !S.full.error) ? S.full.respec_suggestion : S.respec?.respec_suggestion) || {};
+}
+function sameNodes(s) {   // a from-scratch plan that picks exactly the nodes already allocated
+  const rem = new Set(), add = new Set();
+  (s.remove || []).forEach((x) => { if (x && typeof x === "object") (x.ids || []).forEach((id) => rem.add(id)); });
+  (s.add || []).forEach((a) => { (a.ids || []).forEach((id) => add.add(id)); if (a.id) add.add(a.id); });
+  return rem.size > 0 && rem.size === add.size && [...rem].every((id) => add.has(id));
+}
+function planSteps() {   // every node to click, in walking order (path connectors included, targets last per pick)
+  const out = [], seen = new Set();
+  const s = activeSuggestion();
+  for (const a of s.add || []) {
+    for (const id of [...(a.ids || [])].reverse().concat(a.id ? [a.id] : [])) {
+      if (id == null || seen.has(id)) continue;
+      seen.add(id);
+      const nd = byId.get(id);
+      if (nd && !nd.a) out.push({ id, name: nd.n || a.name });
+    }
+  }
+  return out;
+}
 function planSets() {
-  const ids = new Set(), targets = new Map();
+  const ids = new Set(), targets = new Map(), removeIds = new Set();
+  if ((S.showPlan || S.showWhole || S.showNext) && (S.next?.respec_suggestion || S.whole?.respec_suggestion || S.full?.respec_suggestion || S.respec?.respec_suggestion)) {   // active plan: green = take, red ring = respec away
+    const s = activeSuggestion();
+    if (s.fullTree && sameNodes(s)) return { ids, targets, removeIds };   // rebuilt tree = current tree: highlight nothing
+    planSteps().forEach((st, i) => { ids.add(st.id); targets.set(st.id, i + 1); });
+    (s.add || []).forEach((a) => { (a.ids || []).forEach((id) => ids.add(id)); if (a.id) ids.add(a.id); });
+    (s.remove || []).forEach((a) => { if (a && typeof a === "object") (a.ids || []).forEach((id) => removeIds.add(id)); });
+    return { ids, targets, removeIds };
+  }
+  if (!S.treeDetails && S.sug == null) return { ids, targets, removeIds };  // simple mode: no suggested paths drawn
   sugList().forEach((s, i) => {
     if (S.sug != null && S.sug !== i) return;      // one suggestion picked: show only its path
     (s.ids || []).forEach((id) => ids.add(id)); targets.set(s.id, i + 1);
   });
-  return { ids, targets };
+  return { ids, targets, removeIds };
 }
 function sprite(name, x, y, hw, hh = hw) {
   const s = name && S.tree.sprites[name]; if (!s) return false;
@@ -1156,7 +1427,7 @@ function drawTree() {
   cx.fillStyle = "#07070a"; cx.fillRect(0, 0, cv.width, cv.height);
   cx.setTransform(s, 0, 0, s, -tview.x * s, -tview.y * s);
   const px = (1 / s) * dpr;                    // tree units per CSS pixel
-  const { ids: plan, targets } = planSets();
+  const { ids: plan, targets, removeIds } = planSets();
   const m = 600, inV = (x, y) => x > tview.x - m && x < tview.x + tview.w + m && y > tview.y - m && y < tview.y + tview.h + m;
   const T = S.tree;
 
@@ -1215,6 +1486,10 @@ function drawTree() {
     if (st === "p" || S.sel === n.id) {
       cx.strokeStyle = S.sel === n.id ? "#ffb547" : "#49c26b"; cx.lineWidth = Math.max(8, (S.sel === n.id ? 3 : 2) * px);
       cx.beginPath(); cx.arc(n.x, n.y, (n.ow || n.tw || 30) * 1.05 + (tiny ? 6 * px : 0), 0, 7); cx.stroke();
+    }
+    if (removeIds.has(n.id)) {   // whole-tree plan: this allocated node is to be respecced away
+      cx.strokeStyle = "#e5534b"; cx.lineWidth = Math.max(8, 3 * px);
+      cx.beginPath(); cx.arc(n.x, n.y, (n.ow || n.tw || 30) * 1.18 + (tiny ? 6 * px : 0), 0, 7); cx.stroke();
     }
   }
 
@@ -1297,6 +1572,46 @@ function zoomAt(f, sx, sy) {           // f < 1 zooms in; (sx, sy) is the screen
   cv.addEventListener("dblclick", () => { if (S.tree?.nodes) { tview = homeView(); queueDraw(); } });
 })();
 $("tFit").onclick = () => { if (S.tree?.nodes) { tview = homeView(); queueDraw(); } };
+async function loadPlanData(key, what) {
+  if (!S.char || S[key]?.busy) return;
+  if (!S[key]) {
+    S[key] = { busy: true }; renderInspector();
+    setBusy("Rating reachable passives", true);
+    try { S[key] = await call(api(what)); }
+    catch (e) { S[key] = { error: e.message }; }
+    setBusy("Rating reachable passives", false);
+    const { ids, removeIds } = planSets();
+    const ns = [...ids, ...removeIds].map((id) => byId.get(id)).filter(Boolean);
+    if (ns.length) tview = fitView(ns, 1400);
+  }
+  renderInspector(); queueDraw();
+}
+function loadRespecPlan() { return loadPlanData("respec", "respec"); }   // smaller change, behind "read more"
+function loadFullTree() { return loadPlanData("full", "fulltree"); }     // the whole tree for this class/level
+function showTreePlan() {   // after Odśwież in the tree view: show where the next points go, step by step
+  if (S.view !== "tree") return;
+  S.showPlan = true; S.showNext = true; S.showWhole = false;
+  setPlanButtons();
+  loadNextPoints();
+}
+$("tPlan").onclick = () => {   // "build the whole tree": the complete endgame tree for this class
+  S.showWhole = !S.showWhole;
+  if (S.showWhole) { S.showNext = false; S.showPlan = true; setPlanButtons(); loadWholeTree(); }
+  else { setPlanButtons(); renderInspector(); queueDraw(); }
+};
+function loadWholeTree() { return loadPlanData("whole", "fulltree?level=100"); }   // the whole endgame tree (level 100 budget)
+function loadNextPoints() { return loadPlanData("next", "nextpoints?n=" + S.pts); }   // where the next points go
+function setPlanButtons() {
+  $("tPlan")?.setAttribute("aria-pressed", String(S.showWhole));
+  $("tWhole")?.setAttribute("aria-pressed", String(S.showNext));
+}
+$("tWhole").onclick = () => {   // "show the tree": the next points (amount from the "up to N points" selector), step by step
+  S.showNext = !S.showNext;
+  if (S.showNext) { S.showWhole = false; S.showPlan = true; }
+  setPlanButtons();
+  if (S.showNext) loadNextPoints();
+  else { renderInspector(); queueDraw(); }
+};
 $("tAsc").onclick = () => { const a = S.tree?.nodes?.filter((n) => n.asc); if (a?.length) { tview = fitView(a); queueDraw(); } };
 const zoomBtn = (f) => { if (!tview) return; const b = cv.getBoundingClientRect(); zoomAt(f, b.left + b.width / 2, b.top + b.height / 2); };
 $("tIn").onclick = () => zoomBtn(1 / 1.6);
@@ -1313,7 +1628,7 @@ function renderPointsSelect() {
   $("ptsSel").innerHTML = [2, 4, 6].map((n) => `<option value="${n}" ${n === S.pts ? "selected" : ""}>${t("up to {n} points", { n })}</option>`).join("");
 }
 renderPointsSelect();
-$("ptsSel").onchange = (e) => { S.pts = +e.target.value; S.sug = null; loadPassives(); };
+$("ptsSel").onchange = (e) => { S.pts = +e.target.value; S.sug = null; loadPassives(); if (S.showNext) { S.next = null; loadNextPoints(); } };
 new ResizeObserver(() => queueDraw()).observe(cv);
 
 function renderInspector() {
@@ -1326,7 +1641,50 @@ function renderInspector() {
   let html = `<h2>${t("Passive tree")}<span class="sub num">${t("{n} points", { n: fmt(T.points) })}</span></h2>` +
     (ws.some((x) => x > 0) ? `<div class="sub">${t("Weapon set I: {a} · weapon set II: {b}", { a: ws[0] || 0, b: ws[1] || 0 })}</div>` : "") +
     `<div class="sub">${esc(t(T.cls))}${T.asc ? ` · ${esc(t("{asc}: {n} ascendancy points", { asc: T.asc, n: ascPts }))}` : ""}</div>`;
-  if (S.focus !== "none") {
+  if (S.showPlan || S.showWhole || S.showNext) {   // active plan (next points / whole endgame tree / full tree), kept simple
+    html += `<h3>${t(S.showNext ? "Show next points" : "Build my whole tree")}</h3>`;
+    const fd = S.showNext ? S.next : S.showWhole ? S.whole : (S.full && !S.full.error ? S.full : S.respec);
+    if (fd?.busy || (!fd)) html += `<div class="busy-line"><span class="dot busy"></span>${t("Building your tree…")}</div>`;
+    else if (fd?.error) html += `<div class="err">${esc(fd.error)}</div>`;
+    else if (fd) {
+      const s = fd.respec_suggestion || {};
+      if (!(s.add || []).length || (s.fullTree && sameNodes(s))) html += `<div class="note">${t("Your current tree is already good: no respec improves it.")}</div>`;
+      else {
+        const step = (n, text) => `<div class="plan-step"><b>${n}.</b> ${esc(text)}</div>`;
+        let no = 1;
+        html += `<div class="note">${t("Do this:")}</div>`;
+        if ((s.remove || []).length) {
+          const pts = s.remove.reduce((a, x) => a + (typeof x === "object" ? x.points || 1 : 1), 0);
+          html += step(no++, s.fullTree
+            ? t("First undo everything you have now ({n} points).", { n: fmt(pts) })
+            : t("First undo {n} points from: {list}", { n: fmt(pts), list: s.remove.map((x) => typeof x === "object" ? x.name : x).join(", ") }));
+        }
+        html += step(no++, t((s.remove || []).length ? "Then take, in this order: {list}" : "Take, in this order: {list}", {
+          list: planSteps().map((st) => st.name).join(", ")
+        }));
+        const word = (v) => !v ? t("unchanged") : pct(v);
+        html += step(no, t("Result: damage {dps}, toughness {ehp}", { dps: word(s.dpsPercent), ehp: word(s.ehpPercent) }));
+        if (s.pointsLeftOver) html += `<div class="note">${t("{n} point(s) left over", { n: s.pointsLeftOver })}</div>`;
+        if (S.treeDetails) {
+          for (const a of s.add) if (a.conditions?.length) html += `<div class="note">${esc(a.name)}: ${esc(a.conditions.join("; "))}</div>`;
+          if (s.resistances?.length) {
+            const names = ["Fire", "Cold", "Lightning", "Chaos"];
+            html += `<div class="note">${t("Resistances after the change")}: ` +
+              names.map((nm, i) => s.resistancesMissing?.[i] > 0 ? t("{res} {v} % ({n} missing)", { res: t(nm), v: fmt(s.resistances[i]), n: fmt(s.resistancesMissing[i]) }) : `${t(nm)} ${fmt(s.resistances[i])} %`).join(" · ") + `</div>`;
+          }
+          if (fd.not_calculated_by_pob?.length) html += `<div class="note">${t("Nodes PoB does not calculate are always kept: {list}", { list: fd.not_calculated_by_pob.join(", ") })}</div>`;
+        }
+      }
+    }
+  } else if (!S.treeDetails) {
+    html += `<div class="note">${t("You do not have to pick points yourself. Click Build my whole tree (top left) and the program will arrange them for you.")}</div>`;
+  }
+  if (S.treeDetails && S.respec?.respec_suggestion?.add?.length) {   // the cheaper incremental change, for readers
+    const rs = S.respec.respec_suggestion;
+    html += `<h4>${t("Smaller change (cheaper respec)")}</h4>` +
+      `<div class="note">${t("Remove {list}, then take: {add}.", { list: (rs.remove || []).map((x) => typeof x === "object" ? x.name : x).join(", "), add: rs.add.map((a) => a.name).join(", ") })}</div>`;
+  }
+  if (S.focus !== "none" && S.treeDetails) {
     const list = sugList();
     html += `<h3>${t("Best for {what} per point", { what: S.focus === "defence" ? "EHP" : t("damage") })}</h3>`;
     if (S.ps?.busy) html += `<div class="busy-line"><span class="dot busy"></span>${t("Rating reachable nodes…")}</div>`;
@@ -1340,7 +1698,7 @@ function renderInspector() {
     }).join("");
   }
   const n = S.sel != null ? byId.get(S.sel) : null;
-  html += `<h3>${n ? t("Selected node") : t("Tap a node to see what it does")}</h3>`;
+  if (n || S.treeDetails) html += `<h3>${n ? t("Selected node") : t("Tap a node to see what it does")}</h3>`;
   if (n) {
     const ev = S.nodeEval[`${S.char}|${n.id}`];
     html += `<div class="node-info"><b>${esc(n.n || t("Node"))}</b> <span class="sub">${n.a ? t("allocated") : t("not allocated")}</span>` +
@@ -1360,8 +1718,11 @@ function renderInspector() {
     else if (n.t !== "c" && n.t !== "j" && !n.asc) html += `<button class="btn" id="evalBtn">${n.a ? t("What would removing it cost?") : t("What would it give?")}</button>`;
     html += `</div>`;
   }
-  if (S.ps?.note && S.focus !== "none") html += `<div class="note">${esc(t(S.ps.note))}</div>`;
+  if (S.ps?.note && S.focus !== "none" && S.treeDetails) html += `<div class="note">${esc(t(S.ps.note))}</div>`;
+  html += `<button class="btn ghost small more-btn" id="treeMoreBtn">${t(S.treeDetails ? "Show less" : "I want to read more")}</button>`;
   el.innerHTML = html;
+  const mb = $("treeMoreBtn");
+  if (mb) mb.onclick = () => { S.treeDetails = !S.treeDetails; localStorage.setItem("treeDetails", S.treeDetails ? "1" : "0"); renderInspector(); queueDraw(); if (S.treeDetails) loadRespecPlan(); };
   el.querySelectorAll(".sug").forEach((d) => {
     const pick = () => {
       const i = +d.dataset.i;
@@ -1387,7 +1748,9 @@ async function pickChar(name) {
   S.char = name; localStorage.setItem("char", name);
   $("charSub").textContent = "";
   const keepError = S.refreshing === false && S.error;  // an import error stays visible after the reload
-  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cmp: null, slots: null, tf: null, plan: null, quests: null, hist: null, heatData: null, error: keepError || null });
+  Object.assign(S, { ov: null, tree: null, ps: null, sug: null, sel: null, gems: null, cand: null, candBusy: false, cmp: null, cmpMany: null, respec: null, full: null, whole: null, next: null, showPlan: false, showWhole: false, showNext: false, slots: null, tf: null, plan: null, quests: null, hist: null, heatData: null, error: keepError || null });
+  $("tPlan")?.setAttribute("aria-pressed", "false");
+  $("tWhole")?.setAttribute("aria-pressed", "false");
   tview = null;
   $("view-items").dataset.ready = "";
   renderView(); renderStatus(); loadChat();
@@ -1465,8 +1828,9 @@ function bindAddTabs() {
 }
 function renderAddFromGame(d) {
   d.innerHTML = `<div class="sh-head"><h2 id="addTitle">${t("Add character")}</h2>${addTabs()}` +
-      `<div class="sub" style="white-space:normal">${t("Imports the character from the official PoE API with the login of Path of Building. Log in once in Path of Building first (Import tab).")}</div></div>` +
+      `<div class="sub" style="white-space:normal">${t("Imports the character from the official PoE API. Connect your PoE account below if you have not logged in through Path of Building.")}</div></div>` +
     `<div class="sh-body"><div class="form">` +
+      `<div><div class="note" id="adPoeLoginState"></div><button type="button" class="btn ghost small" id="adPoeLoginBtn">${t("Connect PoE account")}</button></div>` +
       `<label>${t("Character name in game")}<input type="text" id="adPoe" value="${esc(AD.poe)}" maxlength="64" autocomplete="off"></label>` +
       `<label>${t("Name in the assistant")}<input type="text" id="adName" value="${esc(AD.name)}" maxlength="64"></label>` +
     `</div>${AD.busy ? `<div class="busy-line"><span class="dot busy"></span>${t("Importing the character…")}</div>` : ""}</div>` +
@@ -1477,6 +1841,8 @@ function renderAddFromGame(d) {
   $("adName").oninput = (e) => { AD.name = e.target.value; AD.edited = true; ok(); };
   $("adCancel").onclick = () => d.close();
   $("adGo").onclick = addChar;
+  $("adPoeLoginBtn").onclick = startPoeLogin;
+  loadPoeLogin();
   bindAddTabs();
   if (!AD.busy) $("adPoe").focus();
 }
@@ -1490,6 +1856,24 @@ async function addChar() {
   } catch (e) { AD.error = e.message; AD.busy = false; renderAddChar(); }
 }
 $("addCharBtn").onclick = openAddChar;
+$("delCharBtn").onclick = async () => {
+  if (!S.char) return;
+  if (!confirm(t("Delete character {name}? Its local folder (build, notes, plan, quests) will be removed for good.", { name: S.char }))) return;
+  try {
+    const r = await call("/api/characters/delete", { name: S.char });
+    S.chars = r.characters;
+    if (r.characters.length) { fillChars(r.characters[0]); pickChar(r.characters[0]); }
+    else {
+      S.char = null; fillChars();
+      document.body.dataset.v = "overview"; S.view = "overview"; localStorage.setItem("view", "overview");
+      document.querySelectorAll(".view").forEach((m) => { m.hidden = m.id !== "view-overview"; });
+      document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === "overview"));
+      $("view-overview").innerHTML = `<div class="msg">${esc(t("No characters yet."))}<br><br><button class="btn primary" id="firstChar">${t("Add character")}</button></div>`;
+      $("firstChar").onclick = openAddChar;
+      renderStatus();
+    }
+  } catch (e) { S.error = e.message; renderStatus(); }
+};
 // Reload: re-import the character first if its character.toml has a refresh_url, then read the build again
 $("reloadBtn").onclick = async () => {
   if (!S.char || S.refreshing) return;
@@ -1502,7 +1886,11 @@ $("reloadBtn").onclick = async () => {
   } catch (e) { S.error = e.message; }
   setBusy("Importing the character", false);
   S.refreshing = false; $("reloadBtn").disabled = false;
-  pickChar(S.char).then(() => { if (S.notice) { showNotice(S.notice); S.notice = null; } });
+  pickChar(S.char).then(() => {
+    if (S.notice) { showNotice(S.notice); S.notice = null; }
+    showTreePlan();   // in the tree view, Odśwież also shows how the tree should look now
+    if (S.view === "gems") loadGemsPlan();
+  });
 };
 function showNotice(text) {
   const el = document.querySelector(".status .state");
@@ -1617,7 +2005,7 @@ const CK = { items: [], index: 0 };
 function paletteItems(q) {
   const ql = q.toLowerCase(), hit = (s) => !ql || s.toLowerCase().includes(ql), out = [];
   const add = (group, label, sub, run) => { if (hit(label) || (sub && hit(sub))) out.push({ group, label, sub, run }); };
-  [["overview", "Overview"], ["tree", "Tree"], ["items", "Items"], ["gems", "Gems"], ["plan", "Plan"], ["quests", "Quests"], ["chat", "Assistant"]]
+  [["overview", "Overview"], ["tree", "Tree"], ["items", "Items"], ["gems", "Gems"], ["plan", "Plan"], ["quests", "Quests"], ["chat", "Assistant"], ["settings", "Settings"]]
     .forEach(([v, l]) => add(t("Views"), t(l), "", () => show(v)));
   add(t("Actions"), t("Reload"), t("Reload the build file"), () => $("reloadBtn").click());
   add(t("Actions"), t("Add character"), "", openAddChar);

@@ -14,8 +14,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import secrets
+
 API = "https://api.pathofexile.com"
 TOKEN_URL = "https://www.pathofexile.com/oauth/token"
+# The app's own PoE login (Settings / Add character dialog, poe_login.py), stored encrypted (DPAPI)
+# next to config.toml. It is preferred over the login Path of Building saved; that stays a fallback.
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TOKEN_FILE = os.path.join(REPO, ".poe-token.dpapi")
+CLIENT_ID = "pob"   # Path of Building's public OAuth client; the login flow mirrors PoB's (poe_login.py)
 # PoB's program file: installed releases use spaces, the source layout (runtime/) keeps the placeholder
 POB_EXES = ("Path of Building-PoE2.exe", "Path{space}of{space}Building-PoE2.exe")
 
@@ -91,14 +98,72 @@ def _refresh(pob_src: str, xml: str, attrs: dict) -> str:
     return new["lastToken"]
 
 
+def own_token() -> dict | None:
+    """The app's own saved PoE login ({access, refresh, expiry} epoch seconds), or None."""
+    raw = secrets.load_secret(TOKEN_FILE)
+    if not raw:
+        return None
+    try:
+        d = json.loads(raw)
+        return d if isinstance(d, dict) and d.get("access") else None
+    except ValueError:
+        return None
+
+
+def save_own_token(access: str, refresh: str, expires_in: int) -> dict:
+    d = {"access": access, "refresh": refresh, "expiry": int(time.time()) + int(expires_in)}
+    secrets.save_secret(TOKEN_FILE, json.dumps(d))
+    return d
+
+
+def _refresh_own(d: dict) -> dict:
+    """Renews the app's own login (refresh tokens rotate: the new pair is saved at once)."""
+    body = urllib.parse.urlencode({"client_id": CLIENT_ID, "grant_type": "refresh_token",
+                                   "refresh_token": d.get("refresh") or ""}).encode()
+    req = urllib.request.Request(TOKEN_URL, data=body, headers={"User-Agent": _user_agent(""),
+                                                                "Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            tok = json.load(r)
+    except Exception as e:
+        raise ImportFailed(f"The saved PoE login could not be renewed ({e}). Reconnect it in Settings.") from None
+    return save_own_token(tok["access_token"], tok.get("refresh_token") or d.get("refresh") or "", tok["expires_in"])
+
+
+def _own_access_token() -> str | None:
+    """Access token from the app's own login, renewed first when expired. None to fall back to PoB's login."""
+    d = own_token()
+    if not d:
+        return None
+    if int(d.get("expiry") or 0) >= time.time() + 60:
+        return d["access"]
+    try:
+        return _refresh_own(d)["access"]
+    except Exception:
+        return None   # the PoB login may still work; the caller falls back to it
+
+
+def pob_login_saved(pob_src: str) -> bool:
+    """Whether Path of Building has a PoE login saved (Settings.xml has a token)."""
+    try:
+        _xml, attrs = _accounts(pob_src)
+        return bool(attrs.get("lastToken"))
+    except Exception:
+        return False
+
+
 def fetch_character(pob_src: str, name: str, realm: str = "poe2") -> str:
-    """The character data as JSON text, as the API returns it."""
-    xml, attrs = _accounts(pob_src)
-    token = attrs.get("lastToken")
+    """The character data as JSON text, as the API returns it.
+    Uses the app's own login when connected (Settings), else the login saved in Path of Building."""
+    token = _own_access_token()
+    xml = attrs = None
     if not token:
-        raise ImportFailed("No PoE login is saved in PoB. Import the character once in PoB.")
-    if int(float(attrs.get("tokenExpiry") or 0)) < time.time() + 60:
-        token = _refresh(pob_src, xml, attrs)
+        xml, attrs = _accounts(pob_src)
+        token = attrs.get("lastToken")
+        if not token:
+            raise ImportFailed("No PoE login yet. Connect your account in Settings (or log in once in Path of Building).")
+        if int(float(attrs.get("tokenExpiry") or 0)) < time.time() + 60:
+            token = _refresh(pob_src, xml, attrs)
     req = urllib.request.Request(f"{API}/character/{realm}/{urllib.parse.quote(name)}",
                                  headers={"Authorization": "Bearer " + token, "User-Agent": _user_agent(pob_src)})
     try:

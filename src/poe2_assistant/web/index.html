@@ -13,6 +13,7 @@
   <div class="title">
     <select id="charSel" aria-label="Character" data-t-aria="Character"></select>
     <button class="btn icon add-char" id="addCharBtn" title="Add character" data-t-title="Add character" aria-label="Add character" data-t-aria="Add character">+</button>
+    <button class="btn ghost small" id="delCharBtn" title="Delete character" data-t-title="Delete character" data-t="Delete character">Delete character</button>
     <span class="sub" id="charSub"></span>
   </div>
   <div class="actions">
@@ -33,6 +34,7 @@
   <button data-v="plan"><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M3.8 6.5l1.2 1.2 2-2.4M3.8 12l1.2 1.2 2-2.4"/><circle cx="5" cy="17.5" r="1.2"/></svg><span data-t="Plan">Plan</span></button>
   <button data-v="quests"><svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4.5h11l-2 3.5 2 3.5H5"/></svg><span data-t="Quests">Quests</span></button>
   <button data-v="chat" class="chat-tab"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></svg><span data-t="Assistant">Assistant</span></button>
+  <button data-v="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span data-t="Settings">Settings</span></button>
 </nav>
 
 <aside class="stats-rail" id="statsRail" aria-label="Character stats" data-t-aria="Character stats"></aside>
@@ -44,9 +46,8 @@
   <div class="canvas-wrap">
     <canvas id="treeCv" aria-label="Passive tree" data-t-aria="Passive tree"></canvas>
     <div class="overlay tl">
-      <div class="seg" role="group" aria-label="Suggestions" data-t-aria="Suggestions">
-        <button data-focus="damage" class="on" data-t="Damage">Damage</button><button data-focus="defence" data-t="Defence">Defence</button><button data-focus="none" data-t="Off">Off</button>
-      </div>
+      <button class="btn icon" id="tPlan" aria-pressed="false" title="Build my whole tree" data-t-title="Build my whole tree" data-t="Build my whole tree">Build my whole tree</button>
+      <button class="btn icon" id="tWhole" aria-pressed="false" title="Show next points" data-t-title="Show next points" data-t="Show next points">Show next points</button>
       <select id="ptsSel" aria-label="Points per suggestion" data-t-aria="Points per suggestion"></select>
       <button class="btn icon" id="tHeat" aria-pressed="false" title="Colour every reachable node by its gain per point" data-t-title="Colour every reachable node by its gain per point" data-t="Heat map">Heat map</button>
       <div class="node-search">
@@ -71,6 +72,44 @@
 <section class="view" id="view-gems"></section>
 <section class="view" id="view-plan"></section>
 <section class="view" id="view-quests"></section>
+
+<section class="view" id="view-settings">
+  <div class="page-head"><h1 data-t="Settings">Settings</h1></div>
+  <section class="panel settings-panel">
+    <h2 data-t="Assistant model (OpenCode Go)">Assistant model (OpenCode Go)</h2>
+    <form id="settingsForm" class="settings-form" autocomplete="off">
+      <label id="modelRow" hidden><span data-t="Model">Model</span>
+        <input type="text" id="modelInput" list="modelList" spellcheck="false">
+        <datalist id="modelList"></datalist>
+      </label>
+      <div class="note" id="modelNote" hidden data-t="Models with tool calling, from OpenCode Go. The assistant only phrases what Path of Building calculates.">Models with tool calling, from OpenCode Go. The assistant only phrases what Path of Building calculates.</div>
+      <label><span data-t="OpenCode API key">OpenCode API key</span>
+        <input type="password" id="apiKeyInput" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="note" id="keyState"></div>
+      <div class="note" data-t="The key is stored encrypted for your Windows user (DPAPI) in a local file next to config.toml. It never appears in the repository and is not shown again here.">The key is stored encrypted for your Windows user (DPAPI) in a local file next to config.toml. It never appears in the repository and is not shown again here.</div>
+      <div class="settings-actions">
+        <button type="submit" class="btn primary" id="settingsSave" data-t="Save">Save</button>
+        <button type="button" class="btn ghost" id="testConnBtn" data-t="Test connection">Test connection</button>
+        <button type="button" class="btn ghost" id="settingsClearKey" data-t="Remove saved key">Remove saved key</button>
+      </div>
+      <div class="note" id="settingsMsg" role="status"></div>
+    </form>
+  </section>
+  <section class="panel settings-panel" style="margin-top:14px">
+    <h2 data-t="PoE account">PoE account</h2>
+    <div class="settings-form">
+      <div class="note" id="poeLoginState"></div>
+      <div class="note" data-t="Connect your Path of Exile account here: the browser opens pathofexile.com, where you log in (the program never sees your password). The login is stored encrypted on this PC and used to import your characters.">Connect your Path of Exile account here: the browser opens pathofexile.com, where you log in (the program never sees your password). The login is stored encrypted on this PC and used to import your characters.</div>
+      <div class="settings-actions">
+        <button type="button" class="btn primary" id="poeLoginBtn" data-t="Connect PoE account">Connect PoE account</button>
+        <button type="button" class="btn ghost" id="poeLogoutBtn" data-t="Disconnect PoE account" hidden>Disconnect PoE account</button>
+      </div>
+      <div class="note" id="poeLoginMsg" role="status"></div>
+      <div class="note" id="poeLoginLinkWrap" hidden><a id="poeLoginLink" href="#" target="_blank" rel="noopener noreferrer" data-t="Open the login page manually">Open the login page manually</a></div>
+    </div>
+  </section>
+</section>
 </main>
 
 <aside class="chat" id="chat" aria-label="Assistant" data-t-aria="Assistant">

@@ -1,4 +1,4 @@
-"""Tests for the upgrade plan and the weak spot check (no PoB, no Ollama).
+"""Tests for the upgrade plan and the weak spot check (no PoB, no OpenCode Go).
 
     python -m unittest discover -s tests
 """

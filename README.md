@@ -1,9 +1,15 @@
 # PoE2 Build Assistant
 
-A local AI assistant for Path of Exile 2 that works with **any character**.
-It runs entirely on your own machine: a local language model (via [Ollama](https://ollama.com))
-does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
-as a tool. So the numbers always come from PoB, never from the model's memory.
+An AI assistant for Path of Exile 2 that works with **any character**.
+The calculations run on your own machine: the language model (via [OpenCode Go](https://opencode.ai/docs/go),
+with your own API key) does not calculate anything itself, it calls
+[Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) as a tool.
+So the numbers always come from PoB, never from the model's memory.
+
+> Privacy: the chat talks to OpenCode Go in the cloud. Your questions, pasted item texts, notes and the
+> condensed PoB results the assistant phrases are sent there (retention depends on the model you pick;
+> the Settings view lists the models). Everything else — build files, characters, the API key — stays
+> on this PC. The key is stored encrypted for your Windows user (DPAPI); see Settings below.
 
 > Status: version 0.7.1. Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
 
@@ -41,17 +47,19 @@ The assistant replies in the language set in `config.toml` (`[assistant] languag
 - **Whatever can be calculated is calculated by the tool, not the model:** which slot gains the most, whether attributes
   are still sufficient, how resistances change. The model only phrases the answer.
 - **Character data stays local** in one folder per character and does not belong in the repository.
+  Only what the chat needs (question, item text, condensed results) leaves the PC, to OpenCode Go.
 - **No automated trading:** the tool does not search or buy on the trade site and does not message sellers.
   At most it describes what to look for; you do the trading yourself.
 
 ## Architecture
 
 - **Python 3.11+**, standard library only
-- **Ollama** with a model that supports tool calling (tested: `qwen3:30b` on a GPU with 32 GB)
+- **OpenCode Go** with your API key and a model that supports tool calling (picked in the Settings view;
+  OpenCode Go asks its clients for their own User-Agent and a stable `x-opencode-session`, both sent)
 - **Path of Building (PoE2)** as the calculation engine, started without a window through PoB's own LuaJIT runtime
 
 ```
-User ── question / item text ──▶ agent.py ──▶ Ollama (language model)
+User ── question / item text ──▶ agent.py ──▶ OpenCode Go (language model)
                                     ▲               │ tool call
                                     │               ▼
                                 tools.py ◀── pob.py ── lua_runner.py ── PoB (lua/*.lua)
@@ -67,7 +75,8 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/poe_api.py`, `importer.py` | Character import from the Path of Exile API with PoB's login |
 | `src/poe2_assistant/updater.py` | Updates the installed Path of Building and the tool itself |
 | `src/poe2_assistant/history.py` | Build history (a snapshot whenever the build file changed) |
-| `src/poe2_assistant/agent.py` | Conversation loop with Ollama, system prompt, item detection |
+| `src/poe2_assistant/agent.py` | Conversation loop with OpenCode Go, system prompt, item detection |
+| `src/poe2_assistant/secrets.py` | The OpenCode API key, encrypted for your Windows user (DPAPI) |
 | `src/poe2_assistant/tools.py` | Tools for the model; condenses PoB's results |
 | `src/poe2_assistant/plan.py` | Upgrade plan per character (`plan.json`, readable copy `plan.md`) |
 | `src/poe2_assistant/pob.py` | Calls the Lua scripts and reads the JSON result |
@@ -77,17 +86,19 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/lua/` | Lua scripts that run inside PoB, e.g. `build_info.lua`, `compare_item.lua`, `craft.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua`, `import.lua`; `common.lua` holds shared code (quest rewards, conditions) |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
 | `AGENTS.md` | Instructions for AI agents (Claude Code, Codex, Cursor, Copilot and others): installing the tool, using its HTTP and Python API for a character, and working on the code. `CLAUDE.md` points to it |
-| `tests/` | Tests that need neither PoB nor Ollama |
+| `tests/` | Tests that need neither PoB nor OpenCode Go |
 | `config.example.toml` | Example configuration (contains no credentials) |
 
 ## Interfaces
 
-- **Ollama:** HTTP API `POST /api/chat` with tool definitions (address in `config.toml`, default `http://127.0.0.1:11434`).
+- **OpenCode Go:** OpenAI-compatible HTTP API `POST /chat/completions` with tool definitions
+  (address in `config.toml` under `[opencode] url`, default `https://opencode.ai/inference/go/openai/v1`;
+  the key comes from the Settings view, or the `OPENCODE_API_KEY` environment variable).
 - **Path of Building:** a local clone of PathOfBuilding-PoE2. The tool uses `src/HeadlessWrapper.lua`, the build calculation
   (`calcsTab:GetMiscCalculator`) and the item class. PoB itself is not modified.
 - **Build files:** PoB builds as XML, as PoB saves them.
-- **Browser UI:** `http://127.0.0.1:8766` by default (`--host`, `--port`). Tree graphics are read from your PoB clone (`src/TreeData`), not bundled.
-- **Path of Exile API:** only for the character import (`api.pathofexile.com`), with the login you made in Path of Building; the tool asks for no password. Apart from that, the tool only contacts GitHub (`api.github.com`, `codeload.github.com`) for updates, and setup and Ollama for downloads. The trade site is only linked, never searched.
+- **Browser UI:** `http://127.0.0.1:8766` by default (`--host`, `--port`). Tree graphics are read from your PoB clone (`src/TreeData`), not bundled; current PoB ships them as zstd-compressed DDS atlases, which the server converts to PNG on first use into a local `.tree-cache/` folder (BC1/BC2/BC3 atlases; BC7 frames/backgrounds fall back to drawn circles for now).
+- **Path of Exile API:** only for the character import (`api.pathofexile.com`), with the login you made in Path of Building; the tool asks for no password. Apart from that, the tool only contacts GitHub (`api.github.com`, `codeload.github.com`) for updates, setup for downloads, and OpenCode Go for the chat (and its public model list for the Settings view). The trade site is only linked, never searched.
 
 ## Setup
 
@@ -99,20 +110,22 @@ Windows 10 or 11. Everything is set up automatically; nothing else needs to be i
 2. **Run `setup.cmd`.** It installs, inside the tool's folder unless noted:
    - an embedded Python 3.12 (`python\`, no system-wide install),
    - the latest Path of Building for PoE2 (`pob\`; running setup again updates it and keeps your login and builds),
-   - Ollama for your Windows user and a language model that fits your graphics card
-     (`qwen3:30b` from 22 GB graphics memory, `qwen3:14b` from 11 GB, otherwise `qwen3:8b`),
-   - `config.toml` with these settings and the answer language of your Windows (German or English).
+   - `config.toml` with these settings and the answer language of your Windows (German, Polish or English).
+   No language model is installed or downloaded: the chat runs on OpenCode Go in the cloud.
 3. **Log in once in Path of Building:** start `pob\runtime\Path{space}of{space}Building-PoE2.exe`, open the
    Import tab and log in to your Path of Exile account. The assistant uses this login to import characters.
 4. **Run `start.cmd`.** The assistant opens at http://127.0.0.1:8766. Press **+** next to the character list
    and import your character by its name in game.
-5. **After an update, run `restart.cmd`.** It stops the running assistant on port 8766 (only this tool's
+5. **Enter your OpenCode API key** in the **Settings** view and pick the chat model there (the list shows
+   OpenCode Go's models with tool calling). The key is stored encrypted for your Windows user (DPAPI) in
+   `.api-key.dpapi` next to `config.toml`; it is never committed and never shown again.
+6. **After an update, run `restart.cmd`.** It stops the running assistant on port 8766 (only this tool's
    Python, nothing else on that port), closes its `start.cmd` window and starts it again in a new window, so it
    also works when started from a script without a console.
 
-Options: `setup.cmd -Model qwen3:14b` (another model), `-PobDev` (Path of Building's development branch with
-fixes that are not released yet; numbers can differ from the release), `-SkipOllama` (use an Ollama you set up yourself),
-`-Autostart` (start the assistant when you log in to Windows), `-Language English`.
+Options: `setup.cmd -Model kimi-k3` (another OpenCode Go model; change it later in the Settings view),
+`-PobDev` (Path of Building's development branch with fixes that are not released yet; numbers can differ
+from the release), `-Autostart` (start the assistant when you log in to Windows), `-Language English`.
 
 Manual setup: copy `config.example.toml` to `config.toml`, point `[pob] path` to a Path of Building (PoE2)
 folder that contains `runtime\` and `src\`, and start with `PYTHONPATH=src python -m poe2_assistant --serve`
@@ -137,9 +150,10 @@ repository at that tag to a new GitHub release, with the notes from `docs/releas
 poe2-assistant --serve
 ```
 
-Then open http://127.0.0.1:8766. One window for everything: overview, the passive tree (drawn with PoB's own graphics, with the best reachable nodes highlighted), item comparison, crafting, support gems, the upgrade plan, and the assistant chat. It adapts to any screen, from a phone to an ultra-wide display such as 2560 × 720.
+Then open http://127.0.0.1:8766. One window for everything: overview, the passive tree (drawn with PoB's own graphics, with the best reachable nodes highlighted), item comparison, crafting, support gems, the upgrade plan, the assistant chat, and the Settings view
+(OpenCode Go API key and chat model). It adapts to any screen, from a phone to an ultra-wide display such as 2560 × 720.
 The look follows Apple's 2026 design language: navigation, toolbar, chat and panels float as glass surfaces over the passive tree, which runs edge to edge underneath. With "reduce transparency" turned on in the system settings, the surfaces become solid.
-The interface uses the answer language from `config.toml` (`[assistant] language`); English and German are available. Translations live in `src/poe2_assistant/web/i18n.js`.
+The interface uses the answer language from `config.toml` (`[assistant] language`); English, German and Polish are available. Translations live in `src/poe2_assistant/web/i18n.js`. In the Polish (and German) interface the names from the game itself — items, gems, skills, stats, slots, currencies — stay in English, exactly as in game; only the surrounding interface text is translated.
 
 Also in the UI: **Ctrl+K** searches views, actions, characters, passive nodes and stats, or sends the text to the assistant; on wide screens a stats rail shows the key numbers at all times; the tree has a node search and a **heat map** that colours every reachable node by its gain per point; the overview keeps a **history** of the build (a snapshot whenever the build file changed, with what changed).
 
@@ -169,11 +183,13 @@ poe2-assistant --ask "Summarise my build briefly."
 - **Turning updates off:** `[updates] pob = false` or `tool = false` in `config.toml`.
 - **Reload in the browser UI:** imports the character again from the Path of Exile API when its `character.toml` has `poe_character`; otherwise it reads the build file again. If another local tool can re-import the character and rewrite that file, put its address in the character's `character.toml` as `refresh_url = "http://127.0.0.1:<port>/<path>"`; Reload then calls it with POST first. Only addresses on this PC are accepted.
 - **After re-importing the character:** save it in PoB. With `character.toml` pointing at that file, nothing else is needed; otherwise copy the new XML into the character folder.
-- **Different model:** set `[ollama] model` in `config.toml`. The model must support tool calling.
+- **Different model:** pick it in the Settings view, or set `[opencode] model` in `config.toml`. The model
+  must support tool calling; the Settings list shows only OpenCode Go models that do. The API key comes from
+  the Settings view (encrypted file) or the `OPENCODE_API_KEY` environment variable.
 - **Answer language:** set `[assistant] language` in `config.toml`, e.g. `"German"`.
 - **New tool:** see [docs/adding-a-tool.md](docs/adding-a-tool.md).
 - **Tests:** `python -m unittest discover -s tests`
-- **Run time:** every PoB call reloads the build (about 3 seconds); an answer takes 15–35 seconds in total.
+- **Run time:** every PoB call reloads the build (about 3 seconds); the model itself answers in seconds, so an answer takes roughly the PoB time of its tool calls.
 
 ## Known limitations
 
@@ -190,7 +206,7 @@ poe2-assistant --ask "Summarise my build briefly."
 - "If added" assumes a free support socket in the skill gem. For more sockets, the tool names the Jeweller's Orb, but it does not read how many sockets the gem has in game.
 - The chance of a crit within 4 seconds uses the main skill's hits per second against **one target**. In packs crits come much sooner, so "no Critical Hit recently" bonuses are worth even less there. A respec that changes the crit chance does not recalculate that chance.
 - The gem rating takes about half a minute, because every candidate needs a full recalculation.
-- **Making a plan** relies on the language model's judgement. With `qwen3:30b` the tool's numbers are reliable, but the model's own priorities are not always sensible (in a test it put chaos resistance first and made up a search value). Best results: ask for specific comparisons first, then tell it which entries to save.
+- **Making a plan** relies on the language model's judgement. The tool's numbers are reliable, but the model's own priorities are not always sensible (in a test it put chaos resistance first and made up a search value). Best results: ask for specific comparisons first, then tell it which entries to save.
 - Plan targets are "at least" values; a new target that is already reached is rejected, because that is usually a percentage passed as an absolute value.
 - The browser UI has **no login**. It only listens on this PC unless you start it with `--host`.
 - Removing an allocated passive also removes every node that is only connected through it, as in PoB.

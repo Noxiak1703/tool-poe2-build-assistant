@@ -79,13 +79,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .btn.icon { min-width: 40px; min-height: 40px; padding: 0 14px; }
 .btn.danger-text { color: var(--danger); }
-select, input[type=text], input[type=number], textarea {
+select, input[type=text], input[type=password], input[type=number], textarea {
   min-height: 36px; padding: 6px 14px; border-radius: var(--r-inner); border: 1px solid var(--line-2); background: var(--fill); }
+.settings-panel { max-width: 640px; }
+.settings-form { display: flex; flex-direction: column; gap: 12px; }
+.settings-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.settings-form input { width: 100%; }
+.settings-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 select { border-radius: 999px; }
 textarea { resize: vertical; line-height: 1.4; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--fill); }
 .seg button { min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
 .seg button.on { background: var(--fill-3); color: var(--amber); }
+.btn[aria-pressed="true"] { background: var(--fill-3); color: var(--amber); }
+.plan-step { margin: 6px 0; line-height: 1.45; }
+.more-btn { margin-top: 12px; }
+[hidden] { display: none !important; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex-shrink: 0;
        box-shadow: 0 0 0 3px rgba(255, 255, 255, .06); }
 .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px rgba(76, 209, 122, .18); }
@@ -114,7 +123,8 @@ textarea { resize: vertical; line-height: 1.4; }
 main.views { display: contents; }
 .view { grid-area: view; min-width: 0; min-height: 0; overflow: auto; display: none; padding: 8px 4px 24px; }
 body[data-v="overview"] #view-overview, body[data-v="items"] #view-items, body[data-v="gems"] #view-gems,
-body[data-v="plan"] #view-plan, body[data-v="quests"] #view-quests, body[data-v="craft"] #view-craft { display: block; }
+body[data-v="plan"] #view-plan, body[data-v="quests"] #view-quests, body[data-v="craft"] #view-craft,
+body[data-v="settings"] #view-settings { display: block; }
 
 .status { grid-area: status; display: flex; align-items: center; padding: 0 22px; border-radius: 999px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .status .grp { display: flex; align-items: baseline; gap: 8px; padding: 0 16px; border-left: 1px solid var(--line); }

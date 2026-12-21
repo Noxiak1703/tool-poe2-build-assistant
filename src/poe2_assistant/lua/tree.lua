@@ -15,13 +15,58 @@ local TYPE = { Normal = "n", Notable = "s", Keystone = "k", Socket = "j", Master
 local myAsc = spec.curAscendClassName
 
 -- Sprite rectangles: name -> { file, x, y, w, h }; only the ones actually used are returned
-local spriteIndex = {}
-for file, names in pairs(tree.spriteCoords or {}) do
-	for name, c in pairs(names) do spriteIndex[name] = { file, c.x, c.y, c.w, c.h } end
+local sprites, spriteFiles = {}, {}
+-- Current PoB ships DDS texture arrays (ddsCoords: a slice number, or an x/y/w/h rect inside a
+-- slice); older versions had webp atlases (spriteCoords). The web view needs one PNG per atlas:
+-- the server converts the .dds.zst slices that are actually used into a compact grid (see
+-- spriteFiles) and serves it in place of the .webp file named here.
+local ddsMode = not next(tree.spriteCoords or {}) and tree.ddsCoords ~= nil
+local rawIndex, used = {}, {}
+if ddsMode then
+	for file, names in pairs(tree.ddsCoords) do
+		local tw, th = file:match("_(%d+)_(%d+)_")
+		for name, c in pairs(names) do
+			if type(c) == "number" then
+				rawIndex[name] = { file = file, slice = c - 1, x = 0, y = 0, w = tonumber(tw) or 0, h = tonumber(th) or 0, tileW = tonumber(tw) or 0, tileH = tonumber(th) or 0 }
+			else
+				rawIndex[name] = { file = file, slice = (c[5] or 1) - 1, x = c[1], y = c[2], w = c[3], h = c[4], tileW = tonumber(tw) or c[3], tileH = tonumber(th) or c[4] }
+			end
+		end
+	end
+else
+	for file, names in pairs(tree.spriteCoords or {}) do
+		for name, c in pairs(names) do rawIndex[name] = { file = file, x = c.x, y = c.y, w = c.w, h = c.h } end
+	end
 end
-local sprites = {}
 local function use(name)
-	if name and spriteIndex[name] then sprites[name] = spriteIndex[name]; return name end
+	if name and rawIndex[name] then
+		used[name] = rawIndex[name]
+		if not ddsMode then sprites[name] = { rawIndex[name].file, rawIndex[name].x, rawIndex[name].y, rawIndex[name].w, rawIndex[name].h } end
+		return name
+	end
+end
+local function finalizeSprites()
+	if not ddsMode then return end
+	local perFile = {}
+	for _, e in pairs(used) do
+		local f = perFile[e.file]
+		if not f then f = { slices = {}, seen = {}, tileW = e.tileW, tileH = e.tileH }; perFile[e.file] = f end
+		if not f.seen[e.slice] then f.seen[e.slice] = true; f.slices[#f.slices + 1] = e.slice end
+	end
+	for file, f in pairs(perFile) do
+		table.sort(f.slices)
+		local cols = math.ceil(math.sqrt(#f.slices))
+		local rank = {}
+		for i, sl in ipairs(f.slices) do rank[sl] = i - 1 end
+		local png = file:gsub("%.dds%.zst$", ".png"):gsub("%.dds$", ".png")
+		for name, e in pairs(used) do
+			if e.file == file then
+				local pos = rank[e.slice]
+				sprites[name] = { png, (pos % cols) * f.tileW + e.x, math.floor(pos / cols) * f.tileH + e.y, e.w, e.h }
+			end
+		end
+		spriteFiles[png] = { src = file, tileW = f.tileW, tileH = f.tileH, cols = cols, slices = f.slices }
+	end
 end
 
 local nodes, edges = {}, {}
@@ -88,8 +133,10 @@ if an and an.ascendClass.background then
 	bgs[#bgs + 1] = { img = use(b.image), x = b.x * scale, y = b.y * scale, w = b.width, h = b.height, asc = true }
 end
 
+finalizeSprites()
+
 -- Point counts as shown in PoB's tree tab
 local used, ascUsed, _, _, ws1, ws2 = spec:CountAllocNodes()
 
 C.emit({ nodes = nodes, edges = edges, cls = spec.curClassName, asc = myAsc, version = tree.treeVersion,
-	sprites = sprites, bgs = bgs, points = used, ascPoints = ascUsed, weaponSetPoints = { ws1, ws2 } })
+	sprites = sprites, spriteFiles = spriteFiles, bgs = bgs, points = used, ascPoints = ascUsed, weaponSetPoints = { ws1, ws2 } })

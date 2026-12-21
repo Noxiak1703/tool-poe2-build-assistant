@@ -1,7 +1,15 @@
-"""Conversation loop: user <-> local language model (Ollama) <-> tools (Path of Building)."""
+"""Conversation loop: user <-> language model (OpenCode Go) <-> tools (Path of Building).
+
+The model is reached over OpenCode's OpenAI-compatible chat completions API
+(https://opencode.ai/inference/go/openai/v1). Every request carries our own User-Agent
+and a stable x-opencode-session per conversation, as OpenCode Go asks of its clients.
+"""
 import json
 import urllib.error
 import urllib.request
+import uuid
+
+USER_AGENT = "poe2-build-assistant/0.7.1"
 
 from .tools import TOOLS, Toolbox
 
@@ -110,9 +118,12 @@ def visible(text: str) -> str:
 
 
 class Assistant:
-    def __init__(self, ollama_url: str, model: str, toolbox: Toolbox, notes: str = "", language: str = "English",
-                 log=print, on_text=None):
-        self.url = ollama_url
+    def __init__(self, opencode_url: str, model: str, toolbox: Toolbox, notes: str = "", language: str = "English",
+                 log=print, on_text=None, api_key: str = ""):
+        self.url = opencode_url.rstrip("/")
+        self.api_key = api_key
+        # One session id for the whole conversation (OpenCode Go routes and caches by it)
+        self.session_id = str(uuid.uuid4())
         # Called with the answer text so far while it streams in (for the live view in the browser)
         self.on_text = on_text or (lambda text: None)
         self.model = model
@@ -124,31 +135,61 @@ class Assistant:
         self.messages = [{"role": "system", "content": system}]
 
     def _chat(self) -> dict:
-        # Streamed: Ollama sends one JSON line per piece; the text is passed on to on_text as it grows
-        body = {"model": self.model, "messages": self.messages, "tools": TOOLS, "stream": True, "think": True,
-                "options": {"num_ctx": 32768}}
-        req = urllib.request.Request(self.url + "/api/chat", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"})
-        content, calls = "", []
+        # Streamed SSE: each chunk is a "data: {...}" line; the text is passed on to on_text as it grows.
+        # Tool calls arrive in pieces (id/name in the first, argument string fragments after) and are
+        # assembled by their index. Reasoning-only fields (reasoning_content) are not answer text.
+        if not self.api_key:
+            raise RuntimeError("No OpenCode API key saved. Open the Settings view and enter your key there "
+                               "(or set the OPENCODE_API_KEY environment variable).")
+        body = {"model": self.model, "messages": self.messages, "tools": TOOLS, "stream": True}
+        req = urllib.request.Request(self.url + "/chat/completions", data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.api_key}",
+            "User-Agent": USER_AGENT,
+            "x-opencode-session": self.session_id,
+        })
+        content, raw_calls = "", {}
         self.on_text("")
         try:
             with urllib.request.urlopen(req, timeout=900) as r:
                 for line in r:
-                    if not line.strip():
+                    line = line.strip()
+                    if not line.startswith(b"data:"):
                         continue
-                    part = json.loads(line)
-                    if part.get("error"):
-                        raise RuntimeError(f"Ollama: {part['error']}")
-                    m = part.get("message") or {}
-                    calls += m.get("tool_calls") or []
-                    if m.get("content"):
-                        content += m["content"]
-                        if not calls:
-                            self.on_text(visible(content))
-                    if part.get("done"):
+                    payload = line[5:].strip()
+                    if payload == b"[DONE]":
                         break
+                    part = json.loads(payload)
+                    if part.get("error"):
+                        err = part["error"]
+                        raise RuntimeError(f"OpenCode Go: {err.get('message') or err}")
+                    for choice in part.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        for tc in delta.get("tool_calls") or []:
+                            slot = raw_calls.setdefault(tc.get("index", 0), {"id": "", "type": "function",
+                                                                             "function": {"name": "", "arguments": ""}})
+                            if tc.get("id"):
+                                slot["id"] = tc["id"]
+                            fn = tc.get("function") or {}
+                            if fn.get("name"):
+                                slot["function"]["name"] = fn["name"]
+                            if fn.get("arguments"):
+                                slot["function"]["arguments"] += fn["arguments"]
+                        if delta.get("content"):
+                            content += delta["content"]
+                            if not raw_calls:
+                                self.on_text(visible(content))
+        except urllib.error.HTTPError as e:
+            msg = ""
+            try:
+                msg = (json.loads(e.read()).get("error") or {}).get("message") or ""
+            except Exception:
+                pass
+            hint = " (check the API key in Settings)" if e.code in (401, 403) else ""
+            raise RuntimeError(f"OpenCode Go answered HTTP {e.code}: {msg or e.reason}{hint}") from None
         except urllib.error.URLError as e:
-            raise RuntimeError(f"Cannot reach Ollama at {self.url}. Is Ollama running? {e}") from None
+            raise RuntimeError(f"Cannot reach OpenCode Go at {self.url}: {e}") from None
+        calls = [raw_calls[i] for i in sorted(raw_calls)]
         return {"content": content, "tool_calls": calls}
 
     def ask(self, text: str) -> str:
@@ -180,5 +221,5 @@ class Assistant:
                     args = json.loads(args or "{}")
                 self.log(f"(PoB: {fn['name']} {json.dumps(args, ensure_ascii=False) if args else ''})")
                 result = self.toolbox.run(fn["name"], args)
-                self.messages.append({"role": "tool", "tool_name": fn["name"], "content": result})
+                self.messages.append({"role": "tool", "tool_call_id": c.get("id") or "", "content": result})
         return "Stopped: too many tool calls in a row."

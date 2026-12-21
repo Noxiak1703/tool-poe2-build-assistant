@@ -1,20 +1,19 @@
 # Sets up the PoE2 Build Assistant on Windows. Run it again at any time to update Path of Building.
 #
 #   setup.cmd                      everything with defaults
-#   setup.cmd -Model qwen3:14b     a different language model
-#   setup.cmd -SkipOllama          do not install Ollama or download a model
+#   setup.cmd -Model kimi-k3       a different OpenCode Go model (tool calling required)
 #   setup.cmd -Autostart           start the assistant automatically when you log in
 #   setup.cmd -PobDev              use Path of Building's development branch (newest fixes, not yet released)
 #
 # What it does, all inside this folder unless noted:
 #   1. Python: an embedded Python 3.12 in .\python (no system-wide install)
 #   2. Path of Building (PoE2): the latest release in .\pob (your login and builds there are kept on updates)
-#   3. Ollama (installed for your Windows user) and a model that fits your graphics card
-#   4. config.toml with these paths, if there is none yet
+#   3. config.toml with these paths, if there is none yet
+# The chat model runs on OpenCode Go (cloud, needs your API key from the Settings view);
+# nothing model-sized is installed or downloaded here.
 param(
     [string]$Model = "",
     [string]$Language = "",
-    [switch]$SkipOllama,
     [switch]$SkipPoB,
     [switch]$PobDev,
     [switch]$Autostart
@@ -107,73 +106,21 @@ if ($SkipPoB) {
     }
 }
 
-# ---------- 3. Ollama and the language model ----------
-Step "Ollama (local language model)"
-function Test-Ollama {
-    try { Invoke-RestMethod -UseBasicParsing -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 3 | Out-Null; return $true } catch { return $false }
-}
-function Find-Ollama {
-    $cmd = Get-Command ollama -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    $local = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
-    if (Test-Path $local) { return $local }
-    return $null
-}
-if ($SkipOllama) {
-    Info "Skipped (-SkipOllama)."
-    if (-not $Model) { $Model = "qwen3:8b" }
-} else {
-    $ollama = Find-Ollama
-    if (-not $ollama) {
-        Info "Installing Ollama for your Windows user ..."
-        $winget = Get-Command winget -ErrorAction SilentlyContinue
-        if ($winget) {
-            Run-Native "winget" @("install", "--id", "Ollama.Ollama", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements") | Out-Null
-        } else {
-            $setup = Join-Path $env:TEMP "OllamaSetup.exe"
-            Invoke-WebRequest -UseBasicParsing -UserAgent $UserAgent -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $setup
-            Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
-            Remove-Item $setup
-        }
-        $ollama = Find-Ollama
-        if (-not $ollama) { throw "Ollama could not be installed. Install it from https://ollama.com and run setup again." }
-    }
-    if (-not (Test-Ollama)) {
-        Info "Starting Ollama ..."
-        Start-Process $ollama -ArgumentList "serve" -WindowStyle Hidden
-        for ($i = 0; $i -lt 30 -and -not (Test-Ollama); $i++) { Start-Sleep -Seconds 1 }
-        if (-not (Test-Ollama)) { throw "Ollama does not answer on http://127.0.0.1:11434." }
-    }
-    if (-not $Model) {
-        # Pick the model by graphics memory: the assistant needs a model with tool calling
-        $vram = 0
-        $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-        if ($smi) {
-            $mb = (& nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | Select-Object -First 1)
-            if ($mb) { $vram = [int]$mb }
-        }
-        if ($vram -ge 22000) { $Model = "qwen3:30b" } elseif ($vram -ge 11000) { $Model = "qwen3:14b" } else { $Model = "qwen3:8b" }
-        Info ("Graphics memory: " + ($(if ($vram) { "$vram MB" } else { "unknown" })) + " -> model $Model")
-    }
-    Info "Downloading the model $Model (only the first time; can take a while) ..."
-    if ((Run-Native $ollama @("pull", $Model)) -ne 0) { throw "The model $Model could not be downloaded." }
-}
-
-# ---------- 4. config.toml ----------
+# ---------- 3. config.toml ----------
 Step "Settings"
 $config = Join-Path $Root "config.toml"
 if (Test-Path $config) {
     Info "config.toml exists and is left as it is."
 } else {
-    if (-not $Language) { $Language = $(if ((Get-Culture).TwoLetterISOLanguageName -eq "de") { "German" } else { "English" }) }
+    if (-not $Model) { $Model = "deepseek-v4.1-flash" }
+    if (-not $Language) { $Language = switch ((Get-Culture).TwoLetterISOLanguageName) { "de" { "German" } "pl" { "Polish" } default { "English" } } }
     @"
 # Written by setup.ps1. See config.example.toml for all options.
 
 [pob]
 path = "pob"
 
-[ollama]
-url = "http://127.0.0.1:11434"
+[opencode]
 model = "$Model"
 
 [characters]
@@ -185,7 +132,7 @@ language = "$Language"
     Info "config.toml written (model $Model, language $Language)."
 }
 
-# ---------- 5. Autostart (optional) ----------
+# ---------- 4. Autostart (optional) ----------
 if ($Autostart) {
     Step "Autostart"
     $pythonw = Join-Path $Root "python\pythonw.exe"
@@ -202,3 +149,4 @@ Info "1. Log in once in Path of Building so the assistant can import your charac
 Info "   start pob\runtime\Path{space}of{space}Building-PoE2.exe, open the Import tab and log in."
 Info "2. Start the assistant with start.cmd (opens http://127.0.0.1:8766)."
 Info "3. Press + next to the character list and import your character by its name in game."
+Info "4. In the Settings view, enter your OpenCode API key and pick the chat model (stored encrypted on this PC)."

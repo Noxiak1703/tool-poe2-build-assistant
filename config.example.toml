@@ -7,16 +7,21 @@ path = "C:/path/to/PathOfBuilding-PoE2"
 # Optional: another folder with saved PoB builds (PoB's own build folders are found automatically)
 # builds_dir = "C:/path/to/Builds"
 
-[ollama]
-url = "http://127.0.0.1:11434"
-model = "qwen3:30b"
+# The assistant chat talks to OpenCode Go (OpenAI-compatible API) in the cloud; the numbers still
+# always come from Path of Building on this PC. The model must support tool calling. You usually set
+# both model and API key in the Settings view of the browser UI instead: the key is then stored
+# encrypted for your Windows user (DPAPI) in .api-key.dpapi next to this file, never in plain text.
+[opencode]
+# url = "https://opencode.ai/inference/go/openai/v1"
+model = "deepseek-v4.1-flash"
 
 [characters]
 # One folder per character with its build XML and notes
 dir = "characters"
 
 [assistant]
-# Language of the answers, e.g. "English" or "German"
+# Language of the answers and the browser UI, e.g. "English", "German" or "Polish"
+# (names from the game itself stay English in every language)
 language = "English"
 
 [updates]
@@ -26,6 +31,8 @@ language = "English"
 # tool: the assistant updates itself from GitHub and restarts. Your config.toml, characters and keys stay.
 # pob = true
 # tool = true
+# repo = "prevenom/tool-poe2-build-assistant"
+# branch = "main"
 
 [server]
 # Optional: certificate and private key (PEM) so the browser UI also answers https on the same port.

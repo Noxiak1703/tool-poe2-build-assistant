@@ -120,8 +120,8 @@ def main() -> int:
         xml = build_xml(path)
     except ValueError as e:
         sys.exit(str(e))
-    assistant = Assistant(cfg.ollama_url, cfg.model, Toolbox(cfg.pob_path, xml, path), read_notes(path),
-                          language=cfg.language, log=lambda s: print(s, file=sys.stderr))
+    assistant = Assistant(cfg.opencode_url, cfg.model, Toolbox(cfg.pob_path, xml, path), read_notes(path),
+                          language=cfg.language, log=lambda s: print(s, file=sys.stderr), api_key=cfg.api_key)
     print(f"Character: {os.path.basename(path)} · Model: {cfg.model}", file=sys.stderr)
 
     if a.ask:

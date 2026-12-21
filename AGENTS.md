@@ -2,7 +2,7 @@
 
 This file is for any AI coding agent or assistant (Claude Code, Codex, Cursor, GitHub Copilot, Gemini and others) that is asked to install this tool, use it for a player's character, or work on its code. `CLAUDE.md` points here.
 
-This repository is a local PoE2 build assistant. It uses Path of Building (PoE2) as its calculator and runs entirely on the user's PC. The [README](README.md) explains features and setup for people.
+This repository is a PoE2 build assistant that runs on the user's PC. It uses Path of Building (PoE2) as its calculator (all calculations stay local); only the built-in chat talks to a language model in the cloud (OpenCode Go, with the player's own API key). The [README](README.md) explains features and setup for people.
 
 You may be asked to do two kinds of work here:
 
@@ -19,6 +19,8 @@ The rules below apply to both. Answer in the user's language. The repository its
 - **Do not change the character's build file without asking.** Put your own scripts in a scratch folder, not in `src/` or the character folder.
 - **Do not edit Path of Building** under `pob/`. The tool only calls it. `setup.cmd` replaces that folder on updates.
 - **Character data stays local.** `characters/`, `config.toml`, `tls/` and the PoB login must never be committed. They are in `.gitignore`. Keep the player's name, character names, account and local paths out of code, docs, commits and issues.
+- **The OpenCode API key is the player's.** They enter it themselves in the Settings view; it is stored encrypted for their Windows user (DPAPI, `.api-key.dpapi`). Never ask the player to paste the key in a chat, never print it, and never return it from the API (the Settings endpoint only reports whether one is saved and its last 4 characters). Changing it (`POST /api/settings`) is only accepted from this PC, because the server has no login.
+- **The PoE account login is the player's too.** The app's own login (Settings / Add-character dialog, `poe_login.py`) is an OAuth flow on pathofexile.com: the player logs in only there, the tokens are stored encrypted (DPAPI, `.poe-token.dpapi`) and preferred at import, with the login saved in Path of Building as fallback. Never ask for the password or tokens, never return them from the API (status reports only connected/expires), and start/disconnect are loopback-only for the same reason as the API key.
 - **Ask before big decisions:** a respec, an expensive purchase, or risky crafting on a good item (Chaos or Annulment Orbs). Give a recommendation with the trade-off.
 - **When you were wrong, say so openly** and recalculate. Do not quietly change the numbers.
 - **Treat guides and commercial sites as hints.** Check their claims against the build and the game data before changing a plan. Mark prices from sites that sell currency or boosting as rough.
@@ -34,10 +36,10 @@ Windows 10 or 11 only (Path of Building's runtime is a Windows DLL). Run every c
    powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1
    ```
 
-   It installs, inside the folder: an embedded Python (`python\`), the latest Path of Building release (`pob\`), and `config.toml`. It also installs Ollama for the Windows user and downloads a language model that fits the graphics card (up to about 20 GB). Options:
-   - `-SkipOllama`: no Ollama and no model. Use this when you, the agent, do the talking: every calculation works without Ollama; only the built-in chat needs it.
+   It installs, inside the folder: an embedded Python (`python\`), the latest Path of Building release (`pob\`), and `config.toml`. No language model is installed: the built-in chat uses OpenCode Go in the cloud. Every calculation works without a model or key; only the chat needs the player's key (Settings view, step 6 below). Options:
    - `-PobDev`: Path of Building's development branch instead of its release.
-   - `-Model <name>`, `-Language English|German`, `-Autostart`.
+   - `-Model <name>`: the OpenCode Go model written into a fresh `config.toml` (changeable later in Settings).
+   - `-Language English|German`, `-Autostart`.
 
    Running it again later is safe: it updates Path of Building and keeps the login and builds.
 3. **Check it:**
@@ -54,10 +56,11 @@ Windows 10 or 11 only (Path of Building's runtime is a Windows DLL). Run every c
    ```
 
    It listens on http://127.0.0.1:8766 (`--port` for another one; only one server per port). It updates Path of Building and itself every 6 hours; pass `--no-updates` for a server you only use for tests. To restart after an update, use `restart.cmd`.
-6. **Add the character.** Health check and list: `GET /api/characters`. Then either
+6. **The chat key and model are the player's step.** In the Settings view the player enters their OpenCode API key (`POST /api/settings` with `{"apiKey": "..."}`, only accepted from this PC) and picks the model. The key is stored encrypted (DPAPI) in `.api-key.dpapi`. Never type or ask for the key yourself; `GET /api/settings` only says whether one is saved (and its last 4 characters). The `OPENCODE_API_KEY` environment variable also works and takes precedence.
+7. **Add the character.** Health check and list: `GET /api/characters`. Then either
    - from the game (after the PoB login): `POST /api/characters` with `{"name": "<folder name>", "poeCharacter": "<name in game>"}`, or
    - from a saved PoB build: `GET /api/builds` lists them; `POST /api/characters` with `{"name": "<folder name>", "build": "<path from that list>"}`.
-7. **Set quest progress and the act** (`POST /api/c/<name>/quests`, or the Quests view). Without it life, spirit and resistances are wrong. Then compare the overview with the character sheet in game: life, mana, spirit, attributes and resistances should match exactly. If they do not, fix quests, act or configuration first, before any advice.
+8. **Set quest progress and the act** (`POST /api/c/<name>/quests`, or the Quests view). Without it life, spirit and resistances are wrong. Then compare the overview with the character sheet in game: life, mana, spirit, attributes and resistances should match exactly. If they do not, fix quests, act or configuration first, before any advice.
 
 ## Using the tool
 
@@ -75,17 +78,31 @@ Every number comes from Path of Building through the tool. A call reloads the bu
 | `POST /api/c/<name>/refresh` | Imports the character again from the PoE API (20 s cooldown); quest progress is kept |
 | `GET /api/c/<name>/overview` | Stats, damage per skill, configuration, weak spots, mechanics PoB does not calculate |
 | `GET /api/c/<name>/history` | Snapshots of the build over time, with what changed |
+| `GET /api/c/<name>/inventory` | Stage 0 of the inventory scanner: fetches the character fresh and summarises the item list in the API response (counts by `inventoryId`, item fields, one sample per location). Needs the character imported by name |
 | `POST /api/c/<name>/compare` with `{"text": "<item text>", "slot": "auto"}` | The item compared with the worn one: damage, EHP, all resistances, attributes, skills lost or gained, value at full quality, and whether to use, craft or sell it |
+| `POST /api/c/<name>/compare-many` with `{"text": "<many item texts separated by empty lines>", "slot": "auto"}` | Bulk version: every pasted item tried against the worn gear (max 60, duplicates skipped), one ranking grouped per slot with verdicts (equip / best but breaks a resistance / keep current / cannot equip). Resistance penalties count only worsening vs the worn item |
 | `GET /api/c/<name>/slots` | Per slot: resistances, attributes, life, EHP and damage with that slot empty (the minimum a replacement must bring) |
 | `GET /api/c/<name>/tradefilter?slot=<slot>` | Filter values for the player's own trade search in one slot |
 | `GET /api/c/<name>/passives?max_points=4` | Best reachable passives per point (up to 8 points) |
 | `GET /api/c/<name>/passive?node=<name or #id>` | What one node gives, or costs if it is removed |
 | `GET /api/c/<name>/power?max_points=4` | Gain per point of every reachable node (heat map) |
+| `GET /api/c/<name>/respec` | Whole-tree plan (the Tree view's "Build my whole tree"): value of every allocated node, weakest branches to respec away and best targets to take instead (DPS and EHP weighted 1:1, tree stays connected, nodes PoB does not calculate are never removed), with node ids for highlighting |
+| `GET /api/c/<name>/fulltree` | The tree for this class built from scratch for the points available at the character's level (peel every calculated branch, then greedily allocate; nodes PoB does not calculate stay allocated and are not respent), with node ids/path for highlighting every node to click in order |
+| `GET /api/c/<name>/fulltree?level=100` | Same, budgeted to that target character level (the whole endgame tree, "Zbuduj całe drzewko") |
+| `GET /api/c/<name>/nextpoints?n=4` | Where the next n level-up points should go from the current tree (greedy sequential picks, nothing pruned), with node ids/path in walking order ("Pokaż następne punkty" button) |
 | `GET /api/c/<name>/gems?skill=<skill>&extra=<sockets>&maxTier=<tier>` | Support gem values, additions, swaps, mana fixes |
+| `GET /api/c/<name>/skill-candidates` | Active skills not in the build (same category/weapon as the main skill, level the character can use), tried in PoB without supports and ranked by damage vs the main skill |
 | `GET /api/c/<name>/craft/bases`, `POST .../craft/mods`, `POST .../craft/evaluate` | Crafting: bases, modifiers of a base, an item to evaluate |
 | `GET /api/c/<name>/plan`, `POST .../plan` with `{"op": "add_plan_entry", ...}` | The upgrade plan (`add_plan_entry`, `update_plan_entry`, `recalculate_plan_entry`, `remove_plan_entry`) |
 | `GET /api/c/<name>/quests`, `POST .../quests` with `{"values": {...}}` | Quest progress and act penalty |
-| `POST /api/c/<name>/chat` with `{"message": "..."}` | The built-in assistant (needs Ollama) |
+| `POST /api/c/<name>/chat` with `{"message": "..."}` | The built-in assistant (needs the OpenCode Go key from Settings) |
+| `GET /api/settings` | Chat model and whether a key is saved (never the key itself) |
+| `POST /api/settings` with `{"apiKey": "..."}`, `{"model": "..."}` or `{"clearApiKey": true}` | Saves the key (encrypted, DPAPI), the model (to `config.toml`) or removes the key. Only from this PC |
+| `GET /api/models` | OpenCode Go models that support tool calling (`{id, name}`), fetched with the saved key when there is one |
+| `POST /api/settings/test-connection` with `{"apiKey": "...", "model": "..."}` | Live check with the typed or saved key (model list + one-word chat ping); returns latency, model count and the tool-capable models. The typed key is not saved by testing. Only from this PC |
+| `GET /api/poe-login/status` | The app's own PoE login: whether it is connected (and whether PoB has one saved). Never tokens |
+| `POST /api/poe-login/start` | Starts the OAuth login (browser opens pathofexile.com; loopback callback exchanges the code). Only from this PC |
+| `POST /api/poe-login/disconnect` | Removes the app's own saved PoE login. Only from this PC |
 
 Slots are `Weapon 1`, `Weapon 2`, `Helmet`, `Body Armour`, `Gloves`, `Boots`, `Amulet`, `Ring 1`, `Ring 2`, `Belt`. Item text is what the game copies with Ctrl+C while hovering an item; the trade site's text works too.
 
@@ -154,6 +171,6 @@ Results often carry notes (`note`, `conditions`, `mechanics_not_calculated`, `as
 - Whatever can be calculated is calculated in Lua or Python. The language model only phrases the answer. New facts for the model go into the condensed tool results in `tools.py` and, if needed, a rule in `agent.py`.
 - The browser UI is plain HTML, CSS and JavaScript in `src/poe2_assistant/web/` (no build step). Every visible text goes through `t()`, and its German translation goes into `i18n.js`.
 - How to add a tool: [docs/adding-a-tool.md](docs/adding-a-tool.md).
-- Tests: `python\python.exe -m unittest discover -s tests`. They need neither PoB nor Ollama. Check Lua changes against a real build as well. For UI checks, start a second server with `--port 8767 --no-updates` and stop it afterwards. Do not stop or restart the user's server on 8766; tell them to run `restart.cmd`.
+- Tests: `python\python.exe -m unittest discover -s tests`. They need neither PoB nor OpenCode Go (the DPAPI key store test runs on Windows only). Check Lua changes against a real build as well. For UI checks, start a second server with `--port 8767 --no-updates` and stop it afterwards. Do not stop or restart the user's server on 8766; tell them to run `restart.cmd`.
 - The running assistant updates itself from GitHub every 6 hours (`updater.py`). A clone with uncommitted changes, unpushed commits or on another branch is never updated. Start test servers with `--no-updates`, so they do not update Path of Building or the tool while you work.
 - Before each commit, check that no personal data is staged: the player's name, character names, e-mail addresses, local paths and tokens.
