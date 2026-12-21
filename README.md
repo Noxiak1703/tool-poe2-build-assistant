@@ -5,7 +5,7 @@ It runs entirely on your own machine: a local language model (via [Ollama](https
 does not calculate anything itself, it calls [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 as a tool. So the numbers always come from PoB, never from the model's memory.
 
-> Status: early development (version 0.6). Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
+> Status: version 0.7.0, the first release. Build overview, character import, item comparison and crafting, passive points and respec, support gems, the upgrade plan and a browser UI with the passive tree work.
 
 ## Purpose
 
@@ -125,7 +125,7 @@ Updates are checked before they count: a new Path of Building must pass a test c
 ### Releases
 
 Tag a commit on `main` (e.g. `v0.7.0`) and push the tag: `.github/workflows/release.yml` runs the tests and attaches a zip of the
-repository at that tag to a new GitHub release. The zip contains `.tool-version` with the commit, so the self-update knows the installed version.
+repository at that tag to a new GitHub release, with the notes from `docs/releases/<tag>.md` if that file exists. The zip contains `.tool-version` with the commit, so the self-update knows the installed version.
 
 ## Usage
 
