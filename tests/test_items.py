@@ -239,21 +239,35 @@ class CondensePassives(unittest.TestCase):
                                                       {"kind": "explicit", "text": "30% increased Movement Speed"},
                                                       {"kind": "explicit", "text": "+155 to maximum Life"}],
                                             "without": view(37, int_missing=1, int_value=69)}]}
-        craft = {"best_for_damage": [], "best_for_defence": [
-            {"modifier": "+(41-45)% to Lightning Resistance", "ehp_percent": 17.3},
-            {"modifier": "+(140-159) to maximum Life", "ehp_percent": 7.5},
-            {"modifier": "(92-100)% increased Evasion Rating", "ehp_percent": 4.0}]}
-        f = condense_trade_filter(needs, craft, 78, endgame=False)
+        groups = [{"key": k, "tiers": [{"id": k, "lines": [line]}]} for k, line in (
+            ("light", "+(41-45)% to Lightning Resistance"), ("lc", "+(13-17)% to Lightning and Chaos Resistances"),
+            ("chaos", "+(24-27)% to Chaos Resistance"), ("life", "+(140-159) to maximum Life"),
+            ("str", "+(29-33) to Strength"), ("mom", "(6-8)% of Damage is taken from Mana before Life"),
+            ("phys", "Adds (12-19) to (22-32) Physical Damage to Attacks"))]
+        ranking = [{"key": "light", "id": "light", "dpsPercent": 0, "ehpPercent": 17.3},
+                   {"key": "lc", "id": "lc", "dpsPercent": 0, "ehpPercent": 10.5},
+                   {"key": "chaos", "id": "chaos", "dpsPercent": 0, "ehpPercent": 5.4},
+                   {"key": "life", "id": "life", "dpsPercent": 0, "ehpPercent": 7.5},
+                   {"key": "str", "id": "str", "dpsPercent": 0, "ehpPercent": 3.3},
+                   {"key": "mom", "id": "mom", "dpsPercent": 0, "ehpPercent": 17.3},
+                   {"key": "phys", "id": "phys", "dpsPercent": 21.0, "ehpPercent": 0}]
+        craft = ({"groups": groups}, {"ranking": ranking})
+        needs["now"]["resistances"]["Chaos"]["missing"] = 49
+        needs["now"]["manaShortPerSecond"] = 28.6
+        f = condense_trade_filter(needs, craft, 78, endgame=True)
         self.assertEqual(f["requirements"]["max_intelligence"], 69)
-        self.assertEqual([(x["stat"], x["min"]) for x in f["minimum_values"]],
+        self.assertEqual([(x["stat"], x["min"]) for x in f["minimum_values"]][:2],
                          [("+#% total to Lightning Resistance", 37), ("+# total to Intelligence", 1)])
         self.assertEqual({x["stat"]: x["min"] for x in f["keep_from_worn_item"]},
                          {"#% increased Movement Speed": 30, "+# total maximum Life": 155})
         self.assertEqual(f["runes_on_worn_item"], ["+18% to Lightning Resistance"])
-        # Resistances stay out of the weighted sum (the minimums cover them); the best per point has weight 1
-        self.assertEqual([x["stat"] for x in f["weighted_sum"]], ["+# to maximum Life", "#% increased Evasion Rating"])
-        self.assertEqual(f["weighted_sum"][0]["weight"], 1.0)
-        self.assertEqual(f["weighted_sum_rates"], "EHP")
+        # Elemental resistances (also hybrids) stay out; chaos counts while below its maximum; damage taken from
+        # mana is left out with a mana shortfall; Strength is worth about twice Life per point here
+        self.assertEqual([x["stat"] for x in f["weighted_sum_defence"]],
+                         ["+#% to Chaos Resistance", "+# to Strength", "+# to maximum Life"])
+        self.assertEqual(f["weighted_sum_defence"][0]["weight"], 1.0)
+        self.assertEqual([x["stat"] for x in f["weighted_sum_damage"]], ["Adds # to # Physical Damage to Attacks"])
+        self.assertIn("lacks mana", f["left_out_of_weights"][0])
 
     def test_respec_conditions_and_mana_note_once(self):
         from poe2_assistant.tools import condense_respec

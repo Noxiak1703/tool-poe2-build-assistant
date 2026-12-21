@@ -471,7 +471,62 @@ KEEP = (
 )
 
 
-def condense_trade_filter(needs: dict, craft: dict | None, level: int, endgame: bool) -> dict:
+ELEMENTAL = re.compile(r"Fire|Cold|Lightning|Elemental", re.I)
+
+
+def trade_weights(craft: tuple[dict, dict] | None, chaos_missing: float, mana_short: bool, top: int = 8) -> dict:
+    """Weights for the trade site's weighted sum, from PoB's value of every modifier that can roll on the base
+    (best tier at the item level): one sum for damage, one for defence (EHP). Gain per point of the best roll;
+    weight 1 = the most valuable modifier per point.
+    Left out: elemental resistances (they only count up to the maximum, which the minimum values cover),
+    chaos resistance at its maximum, and damage taken from mana while the main skill already lacks mana
+    (PoB counts the mana pool as a buffer that is rarely full in a fight)."""
+    if not craft:
+        return {}
+    mods, r = craft
+    if "error" in mods or "error" in r:
+        return {}
+    groups = {g["key"]: g for g in mods.get("groups") or []}
+    left_out = []
+    cands = {"damage": {}, "defence": {}}
+    for x in r.get("ranking") or []:
+        g = groups.get(x["key"])
+        tier = g and next((t for t in g["tiers"] if t["id"] == x["id"]), None)
+        if not tier:
+            continue
+        text = tier["lines"][0]
+        stat, best = trade_stat(text), _upper_value(text)
+        if not best:
+            continue
+        joined = " ".join(tier["lines"])
+        if "Resistance" in joined and ELEMENTAL.search(joined):
+            continue  # also hybrids such as "Cold and Chaos": their elemental part would dominate the weight
+        if "Chaos Resistance" in joined and chaos_missing <= 0:
+            continue
+        if "taken from Mana before Life" in joined and mana_short:
+            left_out.append(stat)
+            continue
+        for kind, gain in (("damage", x["dpsPercent"]), ("defence", x["ehpPercent"])):
+            if gain > 0:
+                per = gain / best
+                old = cands[kind].get(stat)
+                if not old or per > old["per"]:
+                    cands[kind][stat] = {"stat": stat, "per": per, "best_roll": " / ".join(tier["lines"]),
+                                         "gain_at_best_roll": f"{'damage' if kind == 'damage' else 'EHP'} {gain:+.1f} %"}
+    out = {}
+    for kind, c in cands.items():
+        rows = sorted(c.values(), key=lambda v: -v["per"])[:top]
+        if rows:
+            best = rows[0]["per"]
+            out[f"weighted_sum_{kind}"] = [{"stat": v["stat"], "weight": round(v["per"] / best, 2), "best_roll": v["best_roll"],
+                                            "gain_at_best_roll": v["gain_at_best_roll"]} for v in rows]
+    if left_out:
+        out["left_out_of_weights"] = [f"{st}: the main skill already lacks mana, so damage taken from mana is not "
+                                      "reliable (PoB counts the full mana pool)" for st in dict.fromkeys(left_out)]
+    return out
+
+
+def condense_trade_filter(needs: dict, craft: tuple[dict, dict] | None, level: int, endgame: bool) -> dict:
     """Filter values for a trade search in one slot. Only numbers from PoB; the player searches by hand."""
     if "error" in needs:
         return needs
@@ -510,28 +565,8 @@ def condense_trade_filter(needs: dict, craft: dict | None, level: int, endgame: 
             merged[k["stat"]]["min"] += k["min"]
         else:
             merged[k["stat"]] = dict(k)
-    # Weighted sum: damage modifiers, or for pieces without any, defence modifiers. Resistances stay out: they only
-    # count up to the maximum, which the minimum values above already cover.
-    weighted, weighted_for = [], None
-    if craft and "error" not in craft:
-        seen = set()
-        no_res = lambda x: "Resistance" not in x["modifier"]  # noqa: E731
-        dmg = [x for x in craft.get("best_for_damage") or [] if no_res(x)][:5]
-        dfn = [x for x in craft.get("best_for_defence") or [] if no_res(x)][:4]
-        weighted_for, key = ("damage", "main_skill_damage_percent") if dmg else ("EHP", "ehp_percent")
-        for x in dmg or dfn:
-            stat = trade_stat(x["modifier"].split(" / ")[0])
-            top = _upper_value(x["modifier"].split(" / ")[0])
-            gain = x.get(key) or 0
-            if stat in seen or not top or gain <= 0:
-                continue
-            seen.add(stat)
-            weighted.append({"stat": stat, "gain_per_point": gain / top, "best_roll": x["modifier"],
-                             "gain_at_best_roll": f"{weighted_for} {gain:+.1f} %"})
-        best = max((x["gain_per_point"] for x in weighted), default=0)
-        for x in weighted:
-            x["weight"] = round(x.pop("gain_per_point") / best, 2) if best else 0
-        weighted.sort(key=lambda x: -x["weight"])
+    weighted = trade_weights(craft, chaos_missing=now["resistances"]["Chaos"]["missing"],
+                             mana_short=(now.get("manaShortPerSecond") or 0) > 0)
     item = s.get("item") or {}
     if item.get("physicalDps"):
         # Weapons: the trade site has a weapon filter for physical damage per second
@@ -545,12 +580,12 @@ def condense_trade_filter(needs: dict, craft: dict | None, level: int, endgame: 
         "minimum_values": required + pseudo,
         "keep_from_worn_item": list(merged.values()),
         **({"runes_on_worn_item": runes} if runes else {}),
-        "weighted_sum": weighted,
-        **({"weighted_sum_rates": weighted_for} if weighted else {}),
+        **weighted,
         "note": ("For the player's own search on the trade site; the tool never searches there. Pseudo stats ('total') "
                  "count every source on the item. Minimum values close the gap the swap would open; requirements are the "
                  "attributes with the slot empty. Runes come off with the worn item and can be socketed again. "
-                 "Weighted sum: weight 1 is the most valuable modifier per point; set the sum's minimum yourself."),
+                 "Weighted sums (one for damage, one for defence): weight 1 is the most valuable modifier per point; set "
+                 "the sum's minimum yourself."),
     }
 
 
@@ -1071,7 +1106,7 @@ class Toolbox:
         mods = pob.craft(self.pob_path, self.build_xml, "mods", a, config=self.config)
         if "error" not in mods:
             a["base"] = mods["base"]
-            craft = condense_craft(mods, pob.craft(self.pob_path, self.build_xml, "evaluate", a, config=self.config))
+            craft = (mods, pob.craft(self.pob_path, self.build_xml, "evaluate", a, config=self.config))
         ov = self.overview()
         return condense_trade_filter(needs, craft, ov.get("level") or 0, is_endgame(ov))
 

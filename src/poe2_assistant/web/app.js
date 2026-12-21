@@ -350,7 +350,9 @@ function tradeFilterText(f) {
   L.push(`${t("Requirements")}: ${t("level")} ≤ ${r.max_level}, Str ≤ ${r.max_strength}, Dex ≤ ${r.max_dexterity}, Int ≤ ${r.max_intelligence}`);
   if (f.minimum_values.length) L.push("", `${t("Minimum values")}:`, ...f.minimum_values.map((x) => `  ${x.stat} ≥ ${fmt(x.min, x.min % 1 ? 1 : 0)}`));
   if (f.keep_from_worn_item.length) L.push("", `${t("Keep from the worn item")}:`, ...f.keep_from_worn_item.map((x) => `  ${x.stat} ≥ ${fmt(x.min, x.min % 1 ? 1 : 0)}`));
-  if (f.weighted_sum.length) L.push("", `${t("Weighted sum")} (${f.weighted_sum_rates === "damage" ? t("damage") : "EHP"}):`, ...f.weighted_sum.map((x) => `  ${x.stat}  ${t("weight")} ${fmt(x.weight, 2)}`));
+  for (const [k, label] of [["weighted_sum_damage", t("by damage")], ["weighted_sum_defence", t("by EHP")]]) {
+    if (f[k]?.length) L.push("", `${t("Weighted sum")} (${label}):`, ...f[k].map((x) => `  ${x.stat}  ${t("weight")} ${fmt(x.weight, 2)}`));
+  }
   return L.join("\n");
 }
 function renderTradeFilter() {
@@ -373,9 +375,11 @@ function renderTradeFilter() {
     `<a class="btn small" href="https://www.pathofexile.com/trade2" target="_blank" rel="noopener noreferrer">${t("Open the trade site")}</a></div></section>` +
     `<section class="panel"><h2>${t("Minimum values")}</h2>${f.minimum_values.length ? rows(f.minimum_values) : `<div class="empty">${t("No gap opens with this slot empty.")}</div>`}</section>` +
     (f.keep_from_worn_item.length ? `<section class="panel"><h2>${t("Keep from the worn item")}</h2>${rows(f.keep_from_worn_item)}</section>` : "") +
-    (f.weighted_sum.length ? `<section class="panel"><h2>${t("Weighted sum")}<span class="sub">${f.weighted_sum_rates === "damage" ? t("by damage") : t("by EHP")}</span></h2><table class="t">` +
-      f.weighted_sum.map((x) => `<tr><td><code>${esc(x.stat)}</code><div class="muted" style="font-size:12px">${esc(t("best roll {roll}: {gain}", { roll: x.best_roll, gain: x.gain_at_best_roll }))}</div></td><td class="v">${fmt(x.weight, 2)}</td></tr>`).join("") +
-      `</table><div class="note">${t("Weight 1 is the most valuable modifier per point. Set the minimum of the sum yourself.")}</div></section>` : "") + `</div>`;
+    [["weighted_sum_damage", t("by damage")], ["weighted_sum_defence", t("by EHP")]].map(([k, label]) => f[k]?.length ?
+      `<section class="panel"><h2>${t("Weighted sum")}<span class="sub">${label}</span></h2><table class="t">` +
+      f[k].map((x) => `<tr><td><code>${esc(x.stat)}</code><div class="muted" style="font-size:12px">${esc(t("best roll {roll}: {gain}", { roll: x.best_roll, gain: x.gain_at_best_roll }))}</div></td><td class="v">${fmt(x.weight, 2)}</td></tr>`).join("") +
+      `</table><div class="note">${t("Weight 1 is the most valuable modifier per point. Set the minimum of the sum yourself.")}` +
+      (k === "weighted_sum_defence" && f.left_out_of_weights?.length ? ` ${esc(t("Left out because the main skill already lacks mana: damage taken from mana."))}` : "") + `</div></section>` : "").join("") + `</div>`;
   el.innerHTML = h;
   $("tfCopy").onclick = async () => { try { await navigator.clipboard.writeText(tradeFilterText(f)); showNotice(t("Filter copied")); } catch {} };
 }

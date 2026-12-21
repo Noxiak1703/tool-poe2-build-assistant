@@ -73,7 +73,7 @@ Tool names: `build_overview`, `find_weak_spots`, `compare_item`, `slot_minimums`
 - **Stat weights:** use `stat_value` (or `craft_mods` for one slot) and show the table. Measure instead of guessing. Attributes can carry hidden value, while some lines (local evasion runes, mana regeneration, stun threshold) are often worth almost nothing.
 - **Crafting:** check open prefixes and suffixes and the item level, which caps the tiers. Show what each possible modifier is worth (`craft_mods`), then name the method (Exalted Orb, essence, omen) and its risk.
 - **Free passive points** must be calculated from the level, the quest points and the allocated points. The tree's point count is not the number of free points.
-- **Trade filters:** use `trade_filter` for a slot (or the "Trade filter" button in the Items view). It gives the item class, maximum level and attribute requirements, minimum values (pseudo stats) so no gap opens, what to keep from the worn item, and weights for a weighted sum. The player enters them on the trade site; never search there yourself.
+- **Trade filters:** use `trade_filter` for a slot (or the "Trade filter" button in the Items view). It gives the item class, maximum level and attribute requirements, minimum values (pseudo stats) so no gap opens, what to keep from the worn item, and weights for a damage and a defence weighted sum. The player enters them on the trade site; never search there yourself.
 
 ## PoB and PoE2 pitfalls
 

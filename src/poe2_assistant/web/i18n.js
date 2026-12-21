@@ -165,6 +165,7 @@ const TRANSLATIONS = {
     "Copy as text": "Als Text kopieren", "Filter copied": "Filter kopiert", "No gap opens with this slot empty.": "Ohne dieses Item entsteht keine Lücke.",
     "Runes on the worn item come off with it and can be socketed again: {lines}": "Runen im getragenen Item gehen mit ihm weg und können neu gesockelt werden: {lines}",
     "best roll {roll}: {gain}": "bester Wurf {roll}: {gain}",
+    "Left out because the main skill already lacks mana: damage taken from mana.": "Weggelassen, weil dem Hauptskill schon Mana fehlt: Schaden, der vom Mana genommen wird.",
     "Weight 1 is the most valuable modifier per point. Set the minimum of the sum yourself.": "Gewicht 1 ist der wertvollste Modifikator pro Punkt. Das Minimum der Summe legst du selbst fest.",
     "missing with the slot empty": "fehlt, wenn der Slot leer ist", "other items need it": "andere Items brauchen es",
     "reserved skills need it": "reservierte Skills brauchen es",
