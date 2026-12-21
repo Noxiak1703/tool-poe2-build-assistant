@@ -76,7 +76,7 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 | `src/poe2_assistant/web/` | Browser UI (plain HTML, CSS and JavaScript, no build step) |
 | `src/poe2_assistant/lua/` | Lua scripts that run inside PoB, e.g. `build_info.lua`, `compare_item.lua`, `craft.lua`, `passives.lua`, `gems.lua`, `tree.lua`, `jewels.lua`, `import.lua`; `common.lua` holds shared code (quest rewards, conditions) |
 | `docs/` | Technical documentation, e.g. [how to add a tool](docs/adding-a-tool.md) |
-| `CLAUDE.md` | Instructions for Claude Code: helping a player with their character, and working on the code |
+| `AGENTS.md` | Instructions for AI agents (Claude Code, Codex, Cursor, Copilot and others): installing the tool, using its HTTP and Python API for a character, and working on the code. `CLAUDE.md` points to it |
 | `tests/` | Tests that need neither PoB nor Ollama |
 | `config.example.toml` | Example configuration (contains no credentials) |
 
@@ -90,6 +90,8 @@ User ── question / item text ──▶ agent.py ──▶ Ollama (language m
 - **Path of Exile API:** only for the character import (`api.pathofexile.com`), with the login you made in Path of Building; the tool asks for no password. Apart from that, the tool only contacts GitHub (`api.github.com`, `codeload.github.com`) for updates, and setup and Ollama for downloads. The trade site is only linked, never searched.
 
 ## Setup
+
+Asking an AI agent to set it up or use it for you? Point it to [AGENTS.md](AGENTS.md): it has the installation without prompts, the full HTTP and Python API, and the rules the agent must follow.
 
 Windows 10 or 11. Everything is set up automatically; nothing else needs to be installed first.
 

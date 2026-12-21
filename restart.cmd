@@ -13,7 +13,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "}" ^
   "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnection -LocalPort 8766 -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }" ^
   "$c = Get-NetTCPConnection -LocalPort 8766 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;" ^
-  "if ($c) { $o = Get-CimInstance Win32_Process -Filter \"ProcessId=$($c.OwningProcess)\"; Write-Host ('Port 8766 is used by ' + $o.Name + ' (' + $o.ExecutablePath + '), not by this assistant. Not stopped.'); exit 1 }"
+  "if ($c) { $o = Get-CimInstance Win32_Process -Filter \"ProcessId=$($c.OwningProcess)\"; Write-Host ('Port 8766 is used by ' + $o.Name + ' (' + $o.ExecutablePath + '), not by this assistant. Not stopped.'); exit 1 };" ^
+  "exit 0"
 if errorlevel 1 (
   pause
   exit /b 1
